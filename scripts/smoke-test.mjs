@@ -9,6 +9,7 @@ fs.mkdirSync(SCREENSHOTS_DIR, { recursive: true });
 
 const ROUTES = [
   { path: '/', slug: 'dashboard' },
+  { path: '/subjects', slug: 'subjects' },
   { path: '/rubrics', slug: 'rubrics' },
   { path: '/evaluate', slug: 'evaluate' },
   { path: '/batch', slug: 'batch' },
@@ -387,6 +388,9 @@ async function run() {
     await page.getByText('No evaluations yet').waitFor();
     await page.getByText('Legacy Batch Student').first().waitFor();
     await page.getByText('Legacy Student #901').first().waitFor();
+    await page
+      .getByRole('button', { name: 'Active subject: General' })
+      .waitFor();
 
     const oldKeysStillExist = await page.evaluate(() => ({
       demoEval: Boolean(window.localStorage.getItem('rubricheck:demo-evaluations')),
@@ -426,9 +430,9 @@ async function run() {
     // Test API connection button
     await page.getByRole('button', { name: 'Test API connection' }).click();
     await page
-      .getByText(/Missing key|Connected|Invalid key|Rate limited|Network error/i)
+      .getByText(/Missing key|Connected|Invalid key|Rate limited|Network error|API error/i)
       .first()
-      .waitFor({ timeout: 10000 });
+      .waitFor({ timeout: 15000 });
 
     await checkLayoutAndTokens(page, '/', 'desktop');
     await prepareCleanScreenshot(page);
@@ -588,10 +592,10 @@ async function run() {
     await page.screenshot({ path: batchDesktop, fullPage: true });
     savedScreenshots.push(batchDesktop);
 
-    // Open Download Records PDF modal -> All saved records -> Open Printable Records PDF
+    // Open Download Records PDF modal -> All subjects -> Open Printable Records PDF
     await page.getByRole('button', { name: 'Download Records PDF' }).first().click();
     await page.getByRole('dialog', { name: 'Download Records PDF Options' }).waitFor();
-    await page.getByRole('button', { name: 'All saved records' }).click();
+    await page.getByRole('button', { name: 'All subjects' }).click();
     await page.getByRole('button', { name: 'Open Printable Records PDF' }).click();
     await page.waitForURL(/\/records-pdf/);
     await page.waitForSelector('h1');
@@ -696,6 +700,125 @@ async function run() {
     const reportDesktop = path.join(SCREENSHOTS_DIR, 'report-desktop.png');
     await page.screenshot({ path: reportDesktop, fullPage: true });
     savedScreenshots.push(reportDesktop);
+
+    // =====================================================
+    // SUBJECTS FLOW: General migration check, Create Java & AI/ML, isolate 2+2 evals, Subject Detail -> Class Results PDF, reload persistence
+    // =====================================================
+    await page.goto(`${BASE_URL}/subjects`, { waitUntil: 'load' });
+    await page.waitForSelector('h1');
+    await page.waitForTimeout(350);
+
+    // Confirm migrated records sit under "General"
+    await page.getByRole('link', { name: 'General', exact: true }).waitFor();
+
+    // Create Subject 1: Java
+    await page.getByRole('button', { name: '+ New subject' }).click();
+    await page.getByLabel(/Subject Name/i).fill('Java');
+    await page.getByLabel(/Course Code/i).fill('BCS403');
+    await page.getByLabel(/Class \/ Section/i).fill('CSE Sec A');
+    await page.getByRole('button', { name: 'Create Subject' }).click();
+    await page.getByRole('link', { name: 'Java', exact: true }).waitFor();
+
+    // Evaluate 2 answers under Java
+    await page.goto(`${BASE_URL}/evaluate`, { waitUntil: 'load' });
+    await page.waitForSelector('h1');
+    await page.getByLabel('Roll No (Optional)').fill('JAV-101');
+    await page.getByLabel('Student Name (Optional)').fill('Java Student 1');
+    await page.getByRole('button', { name: 'Evaluate Answer' }).click();
+    await page.getByRole('heading', { name: /JAV-101 • Java Student 1/i }).waitFor({ timeout: 8000 });
+
+    await page.getByRole('button', { name: 'New Script' }).click();
+    await page.getByRole('button', { name: '2/5 Partial' }).click();
+    await page.getByLabel('Roll No (Optional)').fill('JAV-102');
+    await page.getByLabel('Student Name (Optional)').fill('Java Student 2');
+    await page.getByRole('button', { name: 'Evaluate Answer' }).click();
+    await page.getByRole('heading', { name: /JAV-102 • Java Student 2/i }).waitFor({ timeout: 8000 });
+
+    await page.goto(`${BASE_URL}/batch`, { waitUntil: 'load' });
+    await page.getByText('Session Evaluations (2)').waitFor();
+    await page.getByText('2 students evaluated').waitFor();
+
+    // Create Subject 2: AI/ML via Top Bar SubjectSwitcher
+    await page.getByRole('button', { name: 'Active subject: Java' }).click();
+    await page.getByRole('button', { name: '+ New subject' }).click();
+    await page.getByLabel(/Subject Name/i).fill('AI/ML');
+    await page.getByLabel(/Course Code/i).fill('BCS502');
+    await page.getByLabel(/Class \/ Section/i).fill('AIML Sec B');
+    await page.getByRole('button', { name: 'Create Subject' }).click();
+    await page.getByRole('button', { name: 'Active subject: AI/ML' }).waitFor();
+
+    // Confirm Batch Test for fresh AI/ML subject starts empty (no Java mixing!)
+    await page.getByText('No evaluations yet').waitFor();
+
+    // Evaluate 2 answers under AI/ML (approve 1)
+    await page.goto(`${BASE_URL}/evaluate`, { waitUntil: 'load' });
+    await page.waitForSelector('h1');
+    await page.getByLabel('Roll No (Optional)').fill('AIM-201');
+    await page.getByLabel('Student Name (Optional)').fill('ML Student 1');
+    await page.getByRole('button', { name: 'Evaluate Answer' }).click();
+    await page.getByRole('heading', { name: /AIM-201 • ML Student 1/i }).waitFor({ timeout: 8000 });
+    await page.getByRole('button', { name: /Approve Draft/i }).click();
+    await page.getByRole('main').getByText('Verified by faculty').waitFor({ timeout: 5000 });
+
+    await page.getByRole('button', { name: 'New Script' }).click();
+    await page.getByRole('button', { name: '2/5 Partial' }).click();
+    await page.getByLabel('Roll No (Optional)').fill('AIM-202');
+    await page.getByLabel('Student Name (Optional)').fill('ML Student 2');
+    await page.getByRole('button', { name: 'Evaluate Answer' }).click();
+    await page.getByRole('heading', { name: /AIM-202 • ML Student 2/i }).waitFor({ timeout: 8000 });
+
+    // Verify AI/ML Batch Test has 2 rows
+    await page.goto(`${BASE_URL}/batch`, { waitUntil: 'load' });
+    await page.getByText('Session Evaluations (2)').waitFor();
+    await page.getByText('AIM-201').first().waitFor();
+
+    // Switch back to Java via TopBar switcher -> confirm Java still has its 2 separate rows
+    await page.getByRole('button', { name: 'Active subject: AI/ML' }).click();
+    await page
+      .getByRole('listbox', { name: 'Switch active subject' })
+      .getByRole('option', { name: /Java/i })
+      .click();
+    await page.getByText('Session Evaluations (2)').waitFor();
+    await page.getByText('JAV-101').first().waitFor();
+
+    // Open Subjects directory & capture screenshot, then open AI/ML detail page
+    await page.goto(`${BASE_URL}/subjects`, { waitUntil: 'load' });
+    await page.waitForSelector('h1');
+    await page.waitForTimeout(350);
+    await checkLayoutAndTokens(page, '/subjects', 'desktop');
+    await prepareCleanScreenshot(page);
+    const subjectsDesktop = path.join(SCREENSHOTS_DIR, 'subjects-desktop.png');
+    await page.screenshot({ path: subjectsDesktop, fullPage: true });
+    savedScreenshots.push(subjectsDesktop);
+
+    // Click AI/ML detail link -> verify read-only banner + session row -> open its Class Results PDF
+    await page.getByRole('link', { name: 'Open AI/ML details' }).click();
+    await page.waitForURL(/\/subjects\/subject-/);
+    await page.waitForSelector('h1');
+    await page.waitForTimeout(350);
+    await page.getByText(/Read-only view/i).waitFor();
+    await checkLayoutAndTokens(page, '/subjects/:id', 'desktop');
+    await prepareCleanScreenshot(page);
+    const subjectDetailDesktop = path.join(
+      SCREENSHOTS_DIR,
+      'subject-detail-desktop.png',
+    );
+    await page.screenshot({ path: subjectDetailDesktop, fullPage: true });
+    savedScreenshots.push(subjectDetailDesktop);
+
+    await page.getByRole('link', { name: 'Class Results PDF' }).first().click();
+    await page.waitForURL(/\/class-results\?subjectId=/);
+    await page.waitForSelector('h1');
+    await page.getByText(/AI\/ML \(BCS502\)/).first().waitFor();
+    await page.getByText('AIM-201').first().waitFor();
+
+    // Reload and confirm Java + AI/ML + General subjects & records persist
+    await page.goto(`${BASE_URL}/subjects`, { waitUntil: 'load' });
+    await page.reload({ waitUntil: 'load' });
+    await page.waitForSelector('h1');
+    await page.getByRole('link', { name: 'Java', exact: true }).waitFor();
+    await page.getByRole('link', { name: 'AI/ML', exact: true }).waitFor();
+    await page.getByRole('link', { name: 'General', exact: true }).waitFor();
 
     // =====================================================
     // 2. MOBILE (390x844) CHECKS ACROSS ALL 7 ROUTES

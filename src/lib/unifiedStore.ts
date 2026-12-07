@@ -16,10 +16,14 @@ import type {
   PromptVersion,
   RubriCheckBackupBundle,
   Rubric,
+  Subject,
 } from '../types/rubricheck';
 import type { BatchRunSnapshot } from './batchStorage';
 
+export const DEFAULT_GENERAL_SUBJECT_ID = 'subject-general';
 export const EVALUATIONS_STORE_KEY = 'evaluations';
+export const SUBJECTS_STORE_KEY = 'rubricheck:subjects';
+export const ACTIVE_SUBJECT_STORE_KEY = 'rubricheck:active-subject-id';
 export const SESSIONS_STORE_KEY = 'rubricheck:sessions';
 export const ACTIVE_SESSION_STORE_KEY = 'rubricheck:active-session-id';
 export const RUBRICS_HISTORY_STORE_KEY = 'rubricheck:rubrics-history';
@@ -30,7 +34,10 @@ export const CLASS_META_STORE_KEY = 'rubricheck:class-meta';
 export const RESPONSIBLE_AI_CHECKLIST_KEY = 'rubricheck:responsible-ai-checklist';
 export const BIAS_CHECK_STORE_KEY = 'rubricheck:bias-check';
 export const MIGRATION_VERSION_KEY = 'rubricheck:migration-version';
+export const SUBJECTS_MIGRATION_VERSION_KEY =
+  'rubricheck:subjects-migration-version';
 export const CURRENT_MIGRATION_VERSION = '1';
+export const CURRENT_SUBJECTS_MIGRATION_VERSION = '1';
 
 export const LEGACY_KEYS = {
   demoEvaluations: 'rubricheck:demo-evaluations',
@@ -190,14 +197,79 @@ export function createInitialPromptVersions(): PromptVersion[] {
   ];
 }
 
-export function createDefaultSession(rubric?: Rubric): EvaluationSession {
+export function createDefaultGeneralSubject(
+  classMeta?: ClassMetadata,
+): Subject {
+  return {
+    id: DEFAULT_GENERAL_SUBJECT_ID,
+    name: 'General',
+    code: '',
+    classSection: classMeta?.classSection ?? '',
+    semester: 'Fall 2026',
+    facultyName: classMeta?.facultyName ?? '',
+    colorTag: 'champagne',
+    createdAt: '2026-12-06T09:00:00.000Z',
+    archived: false,
+    isDefaultGeneral: true,
+  };
+}
+
+export function loadSubjects(): Subject[] {
+  const stored = safeReadJson<Subject[] | null>(SUBJECTS_STORE_KEY, null);
+  if (Array.isArray(stored) && stored.length > 0) {
+    return stored.map((s) => ({
+      ...s,
+      code: s.code ?? '',
+      classSection: s.classSection ?? '',
+      semester: s.semester ?? '',
+      facultyName: s.facultyName ?? '',
+      colorTag: s.colorTag ?? 'champagne',
+      archived: Boolean(s.archived),
+    }));
+  }
+  const initial = [createDefaultGeneralSubject(loadClassMetadata())];
+  safeWriteJson(SUBJECTS_STORE_KEY, initial);
+  safeWriteJson(ACTIVE_SUBJECT_STORE_KEY, initial[0].id);
+  return initial;
+}
+
+export function saveSubjects(subjects: Subject[]): SafeWriteResult {
+  return safeWriteJson(SUBJECTS_STORE_KEY, subjects);
+}
+
+export function loadActiveSubjectId(subjects: Subject[]): string {
+  try {
+    const raw = localStorage.getItem(ACTIVE_SUBJECT_STORE_KEY);
+    if (raw) {
+      const parsed = raw.startsWith('"') ? (JSON.parse(raw) as string) : raw;
+      if (subjects.some((s) => s.id === parsed)) return parsed;
+    }
+  } catch {
+    // Ignore storage read error.
+  }
+  const fallbackId =
+    subjects.find((s) => !s.archived)?.id ?? subjects[0]?.id ?? DEFAULT_GENERAL_SUBJECT_ID;
+  safeWriteJson(ACTIVE_SUBJECT_STORE_KEY, fallbackId);
+  return fallbackId;
+}
+
+export function saveActiveSubjectId(subjectId: string): SafeWriteResult {
+  return safeWriteJson(ACTIVE_SUBJECT_STORE_KEY, subjectId);
+}
+
+export function createDefaultSession(
+  rubric?: Rubric,
+  subjectId = DEFAULT_GENERAL_SUBJECT_ID,
+): EvaluationSession {
   const activeRubric = rubric ?? createDefaultRubric();
   return {
-    id: `session-${Date.now()}`,
+    id: `session-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
+    subjectId,
     name: createDefaultSessionName(),
     createdAt: new Date().toISOString(),
     questionId: activeRubric.id,
     question: activeRubric.question,
+    rubricSnapshot: activeRubric,
   };
 }
 
@@ -261,15 +333,30 @@ export function savePromptVersions(versions: PromptVersion[]): SafeWriteResult {
   return safeWriteJson(PROMPT_VERSIONS_STORE_KEY, versions);
 }
 
-export function loadSessions(rubric?: Rubric): EvaluationSession[] {
-  const stored = safeReadJson<EvaluationSession[] | null>(
+export function loadSessions(
+  rubric?: Rubric,
+  defaultSubjectId = DEFAULT_GENERAL_SUBJECT_ID,
+): EvaluationSession[] {
+  const stored = safeReadJson<Array<Partial<EvaluationSession>> | null>(
     SESSIONS_STORE_KEY,
     null,
   );
   if (Array.isArray(stored) && stored.length > 0) {
-    return stored;
+    return stored
+      .filter((s): s is Partial<EvaluationSession> & { id: string } =>
+        Boolean(s && typeof s.id === 'string'),
+      )
+      .map((s) => ({
+        id: s.id,
+        subjectId: s.subjectId || defaultSubjectId,
+        name: s.name || createDefaultSessionName(),
+        createdAt: s.createdAt || new Date().toISOString(),
+        questionId: s.questionId || rubric?.id || 'rubric-java-polymorphism',
+        question: s.question || rubric?.question || 'Explain polymorphism in Java',
+        rubricSnapshot: s.rubricSnapshot ?? rubric,
+      }));
   }
-  const initial = createDefaultSession(rubric);
+  const initial = createDefaultSession(rubric, defaultSubjectId);
   safeWriteJson(SESSIONS_STORE_KEY, [initial]);
   safeWriteJson(ACTIVE_SESSION_STORE_KEY, initial.id);
   return [initial];
@@ -366,10 +453,13 @@ export function normalizeEvaluationRecord(
   raw: Partial<EvaluationRecord> & { id: string },
   fallbackSessionId: string,
   fallbackRubric: Rubric,
+  fallbackSubjectId = DEFAULT_GENERAL_SUBJECT_ID,
 ): EvaluationRecord {
   const rubricSnapshot = raw.rubricSnapshot?.criteria?.length
     ? raw.rubricSnapshot
     : fallbackRubric;
+  const resolvedSubjectId =
+    raw.subjectId || rubricSnapshot.subjectId || fallbackSubjectId;
   const answer = typeof raw.answer === 'string' ? raw.answer : '';
   const rollNo =
     typeof raw.rollNo === 'string' && raw.rollNo.trim()
@@ -427,6 +517,7 @@ export function normalizeEvaluationRecord(
     id: raw.id,
     createdAt: raw.createdAt ?? new Date().toISOString(),
     updatedAt: raw.updatedAt,
+    subjectId: resolvedSubjectId,
     sessionId: raw.sessionId || fallbackSessionId,
     rollNo,
     studentName,
@@ -619,10 +710,12 @@ export function runSafeMigration(): MigrationResult {
       } else {
         const migratedSession: EvaluationSession = {
           id: 'session-migrated',
+          subjectId: DEFAULT_GENERAL_SUBJECT_ID,
           name: `Migrated records - ${formatSessionDateLabel()}`,
           createdAt: new Date().toISOString(),
           questionId: resolvedRubric.id,
           question: resolvedRubric.question,
+          rubricSnapshot: resolvedRubric,
         };
         migratedSessionId = migratedSession.id;
         nextSessions = [...nextSessions, migratedSession];
@@ -761,11 +854,86 @@ export function runSafeMigration(): MigrationResult {
   }
 }
 
+export function runSubjectMigration(): void {
+  try {
+    if (
+      localStorage.getItem(SUBJECTS_MIGRATION_VERSION_KEY) ===
+      CURRENT_SUBJECTS_MIGRATION_VERSION
+    ) {
+      return;
+    }
+
+    const activeRubric = loadActiveRubric();
+    const subjects = loadSubjects();
+    const fallbackSubjectId =
+      subjects.find((s) => s.id === DEFAULT_GENERAL_SUBJECT_ID)?.id ??
+      subjects[0]?.id ??
+      DEFAULT_GENERAL_SUBJECT_ID;
+
+    // Backfill subjectId on rubrics history
+    const rubrics = loadRubricsHistory().map((r) => ({
+      ...r,
+      subjectId: r.subjectId || fallbackSubjectId,
+    }));
+    saveRubricsHistory(rubrics);
+    if (!activeRubric.subjectId) {
+      safeWriteJson(ACTIVE_RUBRIC_STORE_KEY, {
+        ...activeRubric,
+        subjectId: fallbackSubjectId,
+      });
+    }
+
+    // Backfill subjectId on sessions
+    const sessions = loadSessions(activeRubric, fallbackSubjectId).map((s) => ({
+      ...s,
+      subjectId: s.subjectId || fallbackSubjectId,
+      rubricSnapshot: s.rubricSnapshot ?? activeRubric,
+    }));
+    saveSessions(sessions);
+
+    // Backfill subjectId on evaluations
+    const activeSessionId = loadActiveSessionId(sessions);
+    const sessionSubjectLookup = new Map(
+      sessions.map((s) => [s.id, s.subjectId]),
+    );
+    const rawEvaluations = loadUnifiedEvaluations(activeSessionId, activeRubric);
+    if (rawEvaluations.length > 0) {
+      const updatedEvaluations = rawEvaluations.map((rec) => ({
+        ...rec,
+        subjectId:
+          rec.subjectId ||
+          sessionSubjectLookup.get(rec.sessionId) ||
+          fallbackSubjectId,
+      }));
+      saveUnifiedEvaluations(updatedEvaluations);
+    }
+
+    // Backfill subjectId on batch runs
+    const runs = loadUnifiedBatchRuns();
+    if (runs.length > 0) {
+      saveUnifiedBatchRuns(
+        runs.map((run) => ({
+          ...run,
+          subjectId: run.subjectId || fallbackSubjectId,
+        })),
+      );
+    }
+
+    localStorage.setItem(
+      SUBJECTS_MIGRATION_VERSION_KEY,
+      CURRENT_SUBJECTS_MIGRATION_VERSION,
+    );
+  } catch {
+    // Keep existing data untouched if migration encounters an error.
+  }
+}
+
 export function buildSampleSetRecords(
   sessionId: string,
   rubric: Rubric,
   promptVersion: number,
   mode: 'demo' | 'live',
+  subjectId = DEFAULT_GENERAL_SUBJECT_ID,
 ): EvaluationRecord[] {
   const baseTs = Date.now();
   return BATCH_SAMPLE_ANSWERS.map((sample, idx) =>
@@ -773,6 +941,7 @@ export function buildSampleSetRecords(
       {
         id: `sample-${sample.id}-${baseTs + idx}`,
         createdAt: new Date(baseTs + idx).toISOString(),
+        subjectId,
         sessionId,
         rollNo: sample.id,
         studentName: `Student ${sample.id}`,

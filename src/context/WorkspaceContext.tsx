@@ -10,31 +10,35 @@ import {
 import type { BatchRunSnapshot } from '../lib/batchStorage';
 import { createDemoSeedEvaluations } from '../lib/storage';
 import {
-  BIAS_CHECK_STORE_KEY,
-  RESPONSIBLE_AI_CHECKLIST_KEY,
   buildSampleSetRecords,
+  createDefaultGeneralSubject,
   createDefaultRubric,
+  createDefaultSession,
   createDefaultSessionName,
   createInitialPromptVersions,
   loadActiveRubric,
   loadActiveSessionId,
+  loadActiveSubjectId,
   loadClassMetadata,
   loadPromptVersions,
   loadRubricsHistory,
   loadSessions,
+  loadSubjects,
   loadUnifiedBatchRuns,
   loadUnifiedEvaluations,
   measureLocalStorageBytes,
   normalizeEvaluationRecord,
   registerStorageQuotaListener,
   runSafeMigration,
-  safeWriteJson,
+  runSubjectMigration,
   saveActiveRubric,
   saveActiveSessionId,
+  saveActiveSubjectId,
   saveClassMetadata,
   savePromptVersions,
   saveRubricsHistory,
   saveSessions,
+  saveSubjects,
   saveUnifiedBatchRuns,
   saveUnifiedEvaluations,
 } from '../lib/unifiedStore';
@@ -45,8 +49,9 @@ import type {
   FacultyVerification,
   MigrationResult,
   PromptVersion,
-  RubriCheckBackupBundle,
   Rubric,
+  Subject,
+  SubjectColorTag,
 } from '../types/rubricheck';
 import { useDemoMode } from './DemoModeContext';
 import { useToast } from './ToastContext';
@@ -57,9 +62,28 @@ interface StorageUsageInfo {
   quotaPercent: number;
 }
 
+export interface CreateSubjectInput {
+  name: string;
+  code: string;
+  classSection: string;
+  semester: string;
+  facultyName: string;
+  colorTag: SubjectColorTag;
+}
+
 interface WorkspaceContextValue {
+  subjects: Subject[];
+  activeSubjectId: string;
+  activeSubject: Subject;
+  setActiveSubjectId: (id: string) => void;
+  createSubject: (input: CreateSubjectInput) => Subject;
+  updateSubject: (id: string, patch: Partial<Subject>) => void;
+  archiveSubject: (id: string, archived: boolean) => void;
+  deleteSubject: (id: string) => void;
+
   rubric: Rubric;
   rubricsHistory: Rubric[];
+  subjectRubrics: Rubric[];
   setRubric: (next: Rubric) => void;
   resetRubricToDefault: () => void;
 
@@ -68,13 +92,16 @@ interface WorkspaceContextValue {
   saveNewPromptVersion: (promptText: string, changeNote: string) => PromptVersion;
   restorePromptVersion: (versionId: string) => void;
 
+  allSessions: EvaluationSession[];
   sessions: EvaluationSession[];
   activeSessionId: string;
   activeSession: EvaluationSession;
   setActiveSessionId: (id: string) => void;
   startNewSession: (name?: string) => EvaluationSession;
   renameSession: (id: string, name: string) => void;
+  deleteSession: (id: string) => void;
 
+  allEvaluations: EvaluationRecord[];
   evaluations: EvaluationRecord[];
   activeSessionEvaluations: EvaluationRecord[];
   selectedEvaluationId: string | null;
@@ -87,10 +114,15 @@ interface WorkspaceContextValue {
   ) => void;
   verifyEvaluation: (id: string, verification: FacultyVerification) => void;
   deleteEvaluations: (ids: string[]) => void;
+  moveEvaluationsToSubject: (
+    ids: string[],
+    targetSubjectId: string,
+  ) => number;
   importEvaluationRecords: (records: EvaluationRecord[]) => void;
   loadSampleSet15: () => number;
   removeSampleRows: () => number;
 
+  allBatchRuns: BatchRunSnapshot[];
   batchRuns: BatchRunSnapshot[];
   addBatchRun: (snapshot: BatchRunSnapshot) => void;
   clearBatchRuns: () => void;
@@ -99,7 +131,6 @@ interface WorkspaceContextValue {
   setClassMeta: (meta: ClassMetadata) => void;
 
   clearAllStudentData: () => void;
-  restoreFromBackup: (bundle: RubriCheckBackupBundle) => void;
   loadDemoData: () => void;
 
   storageUsage: StorageUsageInfo;
@@ -115,11 +146,16 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
   const { isDemoMode, setDemoMode } = useDemoMode();
   const { showToast } = useToast();
 
-  // Run safe migration synchronously once before loading unified state
-  const [migrationResult, setMigrationResult] = useState<MigrationResult>(() =>
-    runSafeMigration(),
-  );
+  const [migrationResult, setMigrationResult] = useState<MigrationResult>(() => {
+    const res = runSafeMigration();
+    runSubjectMigration();
+    return res;
+  });
 
+  const [subjects, setSubjects] = useState<Subject[]>(() => loadSubjects());
+  const [activeSubjectId, setActiveSubjectIdState] = useState<string>(() =>
+    loadActiveSubjectId(loadSubjects()),
+  );
   const [rubric, setRubricState] = useState<Rubric>(() => loadActiveRubric());
   const [rubricsHistory, setRubricsHistory] = useState<Rubric[]>(() =>
     loadRubricsHistory(),
@@ -127,19 +163,19 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
   const [promptVersions, setPromptVersions] = useState<PromptVersion[]>(() =>
     loadPromptVersions(),
   );
-  const [sessions, setSessions] = useState<EvaluationSession[]>(() =>
+  const [allSessions, setAllSessions] = useState<EvaluationSession[]>(() =>
     loadSessions(loadActiveRubric()),
   );
   const [activeSessionId, setActiveSessionIdState] = useState<string>(() =>
     loadActiveSessionId(loadSessions(loadActiveRubric())),
   );
-  const [evaluations, setEvaluations] = useState<EvaluationRecord[]>(() => {
+  const [allEvaluations, setAllEvaluations] = useState<EvaluationRecord[]>(() => {
     const initialRubric = loadActiveRubric();
     const initialSessions = loadSessions(initialRubric);
     const initialSessionId = loadActiveSessionId(initialSessions);
     return loadUnifiedEvaluations(initialSessionId, initialRubric);
   });
-  const [batchRuns, setBatchRuns] = useState<BatchRunSnapshot[]>(() =>
+  const [allBatchRuns, setAllBatchRuns] = useState<BatchRunSnapshot[]>(() =>
     loadUnifiedBatchRuns(),
   );
   const [classMeta, setClassMetaState] = useState<ClassMetadata>(() =>
@@ -158,6 +194,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
 
   const retryMigration = useCallback(() => {
     const res = runSafeMigration();
+    runSubjectMigration();
     setMigrationResult(res);
     if (res.status === 'failed') {
       showToast({
@@ -173,21 +210,25 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       return;
     }
 
+    const latestSubjects = loadSubjects();
+    const latestSubjectId = loadActiveSubjectId(latestSubjects);
     const latestRubric = loadActiveRubric();
-    const latestSessions = loadSessions(latestRubric);
+    const latestSessions = loadSessions(latestRubric, latestSubjectId);
     const latestSessionId = loadActiveSessionId(latestSessions);
+    setSubjects(latestSubjects);
+    setActiveSubjectIdState(latestSubjectId);
     setRubricState(latestRubric);
     setRubricsHistory(loadRubricsHistory());
     setPromptVersions(loadPromptVersions());
-    setSessions(latestSessions);
+    setAllSessions(latestSessions);
     setActiveSessionIdState(latestSessionId);
-    setEvaluations(loadUnifiedEvaluations(latestSessionId, latestRubric));
-    setBatchRuns(loadUnifiedBatchRuns());
+    setAllEvaluations(loadUnifiedEvaluations(latestSessionId, latestRubric));
+    setAllBatchRuns(loadUnifiedBatchRuns());
     refreshStorageUsage();
 
     showToast({
       title: 'Migration succeeded',
-      description: `Merged ${res.migratedCount} saved record${res.migratedCount === 1 ? '' : 's'} into unified storage.`,
+      description: `Merged ${res.migratedCount} saved record${res.migratedCount === 1 ? '' : 's'} into General subject.`,
       tone: 'success',
     });
   }, [refreshStorageUsage, showToast]);
@@ -221,12 +262,11 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       migrationResult.migratedCount > 0
     ) {
       showToast({
-        title: 'Previous records preserved',
-        description: `Safely migrated ${migrationResult.migratedCount} record${migrationResult.migratedCount === 1 ? '' : 's'} into Saved Records.`,
+        title: 'Previous records preserved in "General"',
+        description: `Safely migrated ${migrationResult.migratedCount} record${migrationResult.migratedCount === 1 ? '' : 's'} into the General subject.`,
         tone: 'info',
       });
     }
-    // Notify once on initial migration result
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -237,6 +277,17 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       // Ignore storage failures.
     }
   }, []);
+
+  useEffect(() => {
+    saveSubjects(subjects);
+    refreshStorageUsage();
+  }, [subjects, refreshStorageUsage]);
+
+  useEffect(() => {
+    if (activeSubjectId) {
+      saveActiveSubjectId(activeSubjectId);
+    }
+  }, [activeSubjectId]);
 
   useEffect(() => {
     saveActiveRubric(rubric);
@@ -250,9 +301,9 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
   }, [promptVersions, refreshStorageUsage]);
 
   useEffect(() => {
-    saveSessions(sessions);
+    saveSessions(allSessions);
     refreshStorageUsage();
-  }, [sessions, refreshStorageUsage]);
+  }, [allSessions, refreshStorageUsage]);
 
   useEffect(() => {
     if (activeSessionId) {
@@ -261,50 +312,274 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
   }, [activeSessionId]);
 
   useEffect(() => {
-    saveUnifiedEvaluations(evaluations);
+    saveUnifiedEvaluations(allEvaluations);
     refreshStorageUsage();
-  }, [evaluations, refreshStorageUsage]);
+  }, [allEvaluations, refreshStorageUsage]);
 
   useEffect(() => {
-    saveUnifiedBatchRuns(batchRuns);
+    saveUnifiedBatchRuns(allBatchRuns);
     refreshStorageUsage();
-  }, [batchRuns, refreshStorageUsage]);
+  }, [allBatchRuns, refreshStorageUsage]);
 
   useEffect(() => {
     saveClassMetadata(classMeta);
     refreshStorageUsage();
   }, [classMeta, refreshStorageUsage]);
 
-  const activeSession = useMemo(
+  const activeSubject = useMemo(
     () =>
-      sessions.find((s) => s.id === activeSessionId) ??
-      sessions[0] ?? {
-        id: 'session-default',
-        name: createDefaultSessionName(),
-        createdAt: new Date().toISOString(),
-        questionId: rubric.id,
-        question: rubric.question,
-      },
-    [activeSessionId, rubric.id, rubric.question, sessions],
+      subjects.find((s) => s.id === activeSubjectId) ??
+      subjects[0] ??
+      createDefaultGeneralSubject(classMeta),
+    [activeSubjectId, classMeta, subjects],
+  );
+
+  const sessions = useMemo(
+    () => allSessions.filter((s) => s.subjectId === activeSubject.id),
+    [activeSubject.id, allSessions],
+  );
+
+  const activeSession = useMemo(() => {
+    const match = sessions.find((s) => s.id === activeSessionId);
+    if (match) return match;
+    if (sessions[0]) return sessions[0];
+    return {
+      id: `session-${activeSubject.id}-init`,
+      subjectId: activeSubject.id,
+      name: createDefaultSessionName(),
+      createdAt: new Date().toISOString(),
+      questionId: rubric.id,
+      question: rubric.question,
+      rubricSnapshot: rubric,
+    };
+  }, [activeSessionId, activeSubject.id, rubric, sessions]);
+
+  const subjectEvaluations = useMemo(
+    () => allEvaluations.filter((e) => e.subjectId === activeSubject.id),
+    [activeSubject.id, allEvaluations],
   );
 
   const activeSessionEvaluations = useMemo(
-    () => evaluations.filter((e) => e.sessionId === activeSession.id),
-    [activeSession.id, evaluations],
+    () => subjectEvaluations.filter((e) => e.sessionId === activeSession.id),
+    [activeSession.id, subjectEvaluations],
   );
 
-  const setRubric = useCallback((next: Rubric) => {
-    const stamped: Rubric = {
-      ...next,
-      id: next.id || `rubric-${Date.now()}`,
+  const subjectRubrics = useMemo(
+    () =>
+      rubricsHistory.filter(
+        (r) => !r.subjectId || r.subjectId === activeSubject.id,
+      ),
+    [activeSubject.id, rubricsHistory],
+  );
+
+  const batchRuns = useMemo(
+    () =>
+      allBatchRuns.filter(
+        (r) => !r.subjectId || r.subjectId === activeSubject.id,
+      ),
+    [activeSubject.id, allBatchRuns],
+  );
+
+  const setActiveSubjectId = useCallback(
+    (subjectId: string) => {
+      const targetSubject = subjects.find((s) => s.id === subjectId);
+      if (!targetSubject) return;
+
+      setActiveSubjectIdState(subjectId);
+      setSelectedEvaluationId(null);
+
+      const subjSessions = allSessions.filter((s) => s.subjectId === subjectId);
+      if (subjSessions.length > 0) {
+        const latest = subjSessions[0];
+        setActiveSessionIdState(latest.id);
+        if (latest.rubricSnapshot?.criteria?.length) {
+          setRubricState(latest.rubricSnapshot);
+          return;
+        }
+      } else {
+        const defaultRub = createDefaultRubric();
+        const freshRubric: Rubric = {
+          ...defaultRub,
+          id: `rubric-${subjectId}-${Date.now()}`,
+          subjectId,
+          title: targetSubject.code
+            ? `${targetSubject.code} • ${targetSubject.name}`
+            : targetSubject.name,
+          updatedAt: new Date().toISOString(),
+        };
+        const freshSession = createDefaultSession(freshRubric, subjectId);
+        setAllSessions((prev) => [freshSession, ...prev]);
+        setActiveSessionIdState(freshSession.id);
+        setRubricState(freshRubric);
+        return;
+      }
+
+      const matchingRubric = rubricsHistory.find(
+        (r) => r.subjectId === subjectId,
+      );
+      if (matchingRubric) {
+        setRubricState(matchingRubric);
+      }
+    },
+    [allSessions, rubricsHistory, subjects],
+  );
+
+  const createSubject = useCallback((input: CreateSubjectInput): Subject => {
+    const id = `subject-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`;
+    const newSubject: Subject = {
+      id,
+      name: input.name.trim(),
+      code: input.code.trim(),
+      classSection: input.classSection.trim(),
+      semester: input.semester.trim(),
+      facultyName: input.facultyName.trim(),
+      colorTag: input.colorTag,
+      createdAt: new Date().toISOString(),
+      archived: false,
+      isDefaultGeneral: false,
+    };
+
+    const defaultRubric = createDefaultRubric();
+    const initialRubric: Rubric = {
+      ...defaultRubric,
+      id: `rubric-${id}-${Date.now()}`,
+      subjectId: id,
+      title: newSubject.code
+        ? `${newSubject.code} • ${newSubject.name}`
+        : newSubject.name,
       updatedAt: new Date().toISOString(),
     };
-    setRubricState(stamped);
+
+    const initialSession = createDefaultSession(initialRubric, id);
+
+    setSubjects((prev) => [newSubject, ...prev]);
+    setAllSessions((prev) => [initialSession, ...prev]);
+    setActiveSubjectIdState(id);
+    setActiveSessionIdState(initialSession.id);
+    setRubricState(initialRubric);
+    setSelectedEvaluationId(null);
+
+    return newSubject;
   }, []);
 
-  const resetRubricToDefault = useCallback(() => {
-    setRubricState(createDefaultRubric());
+  const updateSubject = useCallback((id: string, patch: Partial<Subject>) => {
+    setSubjects((prev) =>
+      prev.map((s) => {
+        if (s.id !== id) return s;
+        const nextName = patch.name !== undefined ? patch.name.trim() : s.name;
+        const stillDefault =
+          patch.isDefaultGeneral !== undefined
+            ? patch.isDefaultGeneral
+            : s.isDefaultGeneral && nextName.toLowerCase() === 'general';
+        return {
+          ...s,
+          ...patch,
+          name: nextName,
+          isDefaultGeneral: stillDefault,
+        };
+      }),
+    );
   }, []);
+
+  const archiveSubject = useCallback(
+    (id: string, archived: boolean) => {
+      setSubjects((prev) =>
+        prev.map((s) => (s.id === id ? { ...s, archived } : s)),
+      );
+      if (archived && activeSubjectId === id) {
+        const nextActive = subjects.find((s) => s.id !== id && !s.archived);
+        if (nextActive) {
+          setActiveSubjectId(nextActive.id);
+        }
+      }
+    },
+    [activeSubjectId, setActiveSubjectId, subjects],
+  );
+
+  const deleteSubject = useCallback(
+    (id: string) => {
+      const remaining = subjects.filter((s) => s.id !== id);
+      if (remaining.length === 0) {
+        const fallbackSubject = createDefaultGeneralSubject(classMeta);
+        const fallbackRubric = createDefaultRubric();
+        const fallbackSession = createDefaultSession(
+          fallbackRubric,
+          fallbackSubject.id,
+        );
+        setSubjects([fallbackSubject]);
+        setAllSessions([fallbackSession]);
+        setAllEvaluations([]);
+        setAllBatchRuns([]);
+        setActiveSubjectIdState(fallbackSubject.id);
+        setActiveSessionIdState(fallbackSession.id);
+        setRubricState(fallbackRubric);
+        setSelectedEvaluationId(null);
+        return;
+      }
+
+      setSubjects(remaining);
+      setAllSessions((prev) => prev.filter((s) => s.subjectId !== id));
+      setAllEvaluations((prev) => prev.filter((e) => e.subjectId !== id));
+      setAllBatchRuns((prev) => prev.filter((r) => r.subjectId !== id));
+      const nextRubrics = rubricsHistory.filter((r) => r.subjectId !== id);
+      setRubricsHistory(nextRubrics);
+      saveRubricsHistory(nextRubrics);
+
+      if (activeSubjectId === id) {
+        const nextSubject =
+          remaining.find((s) => !s.archived) ?? remaining[0];
+        setActiveSubjectIdState(nextSubject.id);
+        const nextSessions = allSessions.filter(
+          (s) => s.subjectId === nextSubject.id,
+        );
+        if (nextSessions[0]) {
+          setActiveSessionIdState(nextSessions[0].id);
+          if (nextSessions[0].rubricSnapshot) {
+            setRubricState(nextSessions[0].rubricSnapshot);
+          }
+        }
+        setSelectedEvaluationId(null);
+      }
+    },
+    [activeSubjectId, allSessions, classMeta, rubricsHistory, subjects],
+  );
+
+  const setRubric = useCallback(
+    (next: Rubric) => {
+      const stamped: Rubric = {
+        ...next,
+        id: next.id || `rubric-${activeSubject.id}-${Date.now()}`,
+        subjectId: activeSubject.id,
+        updatedAt: new Date().toISOString(),
+      };
+      setRubricState(stamped);
+      setAllSessions((prev) =>
+        prev.map((s) =>
+          s.id === activeSession.id
+            ? {
+                ...s,
+                questionId: stamped.id,
+                question: stamped.question,
+                rubricSnapshot: stamped,
+              }
+            : s,
+        ),
+      );
+    },
+    [activeSession.id, activeSubject.id],
+  );
+
+  const resetRubricToDefault = useCallback(() => {
+    const def = createDefaultRubric();
+    setRubric({
+      ...def,
+      id: `rubric-${activeSubject.id}-default`,
+      subjectId: activeSubject.id,
+      title: activeSubject.code
+        ? `${activeSubject.code} • ${activeSubject.name}`
+        : activeSubject.name,
+    });
+  }, [activeSubject.code, activeSubject.id, activeSubject.name, setRubric]);
 
   const activePromptVersion = useMemo(
     () => promptVersions[0] ?? createInitialPromptVersions()[0],
@@ -341,49 +616,110 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     [promptVersions, saveNewPromptVersion],
   );
 
-  const setActiveSessionId = useCallback((id: string) => {
-    setActiveSessionIdState(id);
-    setSelectedEvaluationId(null);
-  }, []);
+  const setActiveSessionId = useCallback(
+    (id: string) => {
+      const target = allSessions.find((s) => s.id === id);
+      if (target) {
+        if (target.subjectId !== activeSubject.id) {
+          setActiveSubjectIdState(target.subjectId);
+        }
+        if (target.rubricSnapshot?.criteria?.length) {
+          setRubricState(target.rubricSnapshot);
+        }
+      }
+      setActiveSessionIdState(id);
+      setSelectedEvaluationId(null);
+    },
+    [activeSubject.id, allSessions],
+  );
 
   const startNewSession = useCallback(
     (customName?: string) => {
       const existingNames = sessions.map((s) => s.name);
       const created: EvaluationSession = {
         id: `session-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        subjectId: activeSubject.id,
         name:
           customName?.trim() || createDefaultSessionName(existingNames),
         createdAt: new Date().toISOString(),
         questionId: rubric.id,
         question: rubric.question,
+        rubricSnapshot: rubric,
       };
-      setSessions((prev) => [created, ...prev]);
+      setAllSessions((prev) => [created, ...prev]);
       setActiveSessionIdState(created.id);
       setSelectedEvaluationId(null);
       return created;
     },
-    [rubric.id, rubric.question, sessions],
+    [activeSubject.id, rubric, sessions],
   );
 
   const renameSession = useCallback((id: string, name: string) => {
     const trimmed = name.trim();
     if (!trimmed) return;
-    setSessions((prev) =>
+    setAllSessions((prev) =>
       prev.map((s) => (s.id === id ? { ...s, name: trimmed } : s)),
     );
   }, []);
 
+  const deleteSession = useCallback(
+    (id: string) => {
+      const target = allSessions.find((s) => s.id === id);
+      if (!target) return;
+      const remainingSubjectSessions = allSessions.filter(
+        (s) => s.subjectId === target.subjectId && s.id !== id,
+      );
+
+      setAllEvaluations((prev) => prev.filter((e) => e.sessionId !== id));
+
+      if (remainingSubjectSessions.length === 0) {
+        const fresh = createDefaultSession(rubric, target.subjectId);
+        setAllSessions((prev) => [
+          fresh,
+          ...prev.filter((s) => s.id !== id),
+        ]);
+        if (activeSessionId === id) {
+          setActiveSessionIdState(fresh.id);
+        }
+      } else {
+        setAllSessions((prev) => prev.filter((s) => s.id !== id));
+        if (activeSessionId === id) {
+          setActiveSessionIdState(remainingSubjectSessions[0].id);
+        }
+      }
+      setSelectedEvaluationId(null);
+    },
+    [activeSessionId, allSessions, rubric],
+  );
+
   const upsertEvaluation = useCallback(
     (record: EvaluationRecord): EvaluationRecord => {
+      // Ensure active session exists in allSessions
+      const resolvedSubjectId = record.subjectId || activeSubject.id;
+      const resolvedSessionId = record.sessionId || activeSession.id;
+      const sessionExists = allSessions.some((s) => s.id === resolvedSessionId);
+      if (!sessionExists) {
+        setAllSessions((prev) => [
+          {
+            ...activeSession,
+            id: resolvedSessionId,
+            subjectId: resolvedSubjectId,
+          },
+          ...prev,
+        ]);
+      }
+
       const normalized = normalizeEvaluationRecord(
         {
           ...record,
-          sessionId: record.sessionId || activeSession.id,
+          subjectId: resolvedSubjectId,
+          sessionId: resolvedSessionId,
         },
-        activeSession.id,
+        resolvedSessionId,
         rubric,
+        resolvedSubjectId,
       );
-      setEvaluations((prev) => {
+      setAllEvaluations((prev) => {
         const exists = prev.some((item) => item.id === normalized.id);
         if (exists) {
           return prev.map((item) =>
@@ -397,12 +733,12 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       setSelectedEvaluationId(normalized.id);
       return normalized;
     },
-    [activeSession.id, rubric],
+    [activeSession, activeSubject.id, allSessions, rubric],
   );
 
   const updateEvaluation = useCallback(
     (id: string, updater: (prev: EvaluationRecord) => EvaluationRecord) => {
-      setEvaluations((prev) =>
+      setAllEvaluations((prev) =>
         prev.map((item) => {
           if (item.id !== id) return item;
           const updated = updater(item);
@@ -410,6 +746,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
             { ...updated, updatedAt: new Date().toISOString() },
             item.sessionId,
             item.rubricSnapshot,
+            item.subjectId,
           );
         }),
       );
@@ -419,7 +756,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
 
   const verifyEvaluation = useCallback(
     (id: string, verification: FacultyVerification) => {
-      setEvaluations((prev) =>
+      setAllEvaluations((prev) =>
         prev.map((item) =>
           item.id === id
             ? normalizeEvaluationRecord(
@@ -432,6 +769,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
                 },
                 item.sessionId,
                 item.rubricSnapshot,
+                item.subjectId,
               )
             : item,
         ),
@@ -440,36 +778,79 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     [],
   );
 
-  const deleteEvaluations = useCallback(
-    (ids: string[]) => {
-      if (ids.length === 0) return;
-      const toDelete = new Set(ids);
-      setEvaluations((prev) => prev.filter((item) => !toDelete.has(item.id)));
-      setSelectedEvaluationId((prev) => (prev && toDelete.has(prev) ? null : prev));
+  const deleteEvaluations = useCallback((ids: string[]) => {
+    if (ids.length === 0) return;
+    const toDelete = new Set(ids);
+    setAllEvaluations((prev) => prev.filter((item) => !toDelete.has(item.id)));
+    setSelectedEvaluationId((prev) =>
+      prev && toDelete.has(prev) ? null : prev,
+    );
+  }, []);
+
+  const moveEvaluationsToSubject = useCallback(
+    (ids: string[], targetSubjectId: string): number => {
+      if (ids.length === 0) return 0;
+      const targetSubject = subjects.find((s) => s.id === targetSubjectId);
+      if (!targetSubject) return 0;
+
+      const targetSessions = allSessions.filter(
+        (s) => s.subjectId === targetSubjectId,
+      );
+      let destinationSessionId = targetSessions[0]?.id;
+      if (!destinationSessionId) {
+        const fresh = createDefaultSession(rubric, targetSubjectId);
+        setAllSessions((prev) => [fresh, ...prev]);
+        destinationSessionId = fresh.id;
+      }
+
+      const idSet = new Set(ids);
+      let movedCount = 0;
+      setAllEvaluations((prev) =>
+        prev.map((item) => {
+          if (!idSet.has(item.id)) return item;
+          movedCount += 1;
+          return {
+            ...item,
+            subjectId: targetSubjectId,
+            sessionId: destinationSessionId!,
+            updatedAt: new Date().toISOString(),
+          };
+        }),
+      );
+      setSelectedEvaluationId((prev) =>
+        prev && idSet.has(prev) ? null : prev,
+      );
+      return movedCount;
     },
-    [],
+    [allSessions, rubric, subjects],
   );
 
   const importEvaluationRecords = useCallback(
     (incoming: EvaluationRecord[]) => {
       if (incoming.length === 0) return;
-      setEvaluations((prev) => {
-        const byId = new Map(prev.map((item) => [item.id, item]));
-        const nextOrdered: EvaluationRecord[] = [...incoming.map((r) =>
-          normalizeEvaluationRecord(r, activeSession.id, rubric),
-        )];
-        const incomingIds = new Set(nextOrdered.map((r) => r.id));
-        for (const old of prev) {
-          if (!incomingIds.has(old.id)) {
-            nextOrdered.push(old);
-          } else {
-            byId.set(old.id, old);
-          }
-        }
-        return nextOrdered;
+      const sessionExists = allSessions.some((s) => s.id === activeSession.id);
+      if (!sessionExists) {
+        setAllSessions((prev) => [activeSession, ...prev]);
+      }
+      setAllEvaluations((prev) => {
+        const normalizedIncoming = incoming.map((r) =>
+          normalizeEvaluationRecord(
+            {
+              ...r,
+              subjectId: r.subjectId || activeSubject.id,
+              sessionId: r.sessionId || activeSession.id,
+            },
+            r.sessionId || activeSession.id,
+            r.rubricSnapshot || rubric,
+            r.subjectId || activeSubject.id,
+          ),
+        );
+        const incomingIds = new Set(normalizedIncoming.map((r) => r.id));
+        const kept = prev.filter((old) => !incomingIds.has(old.id));
+        return [...normalizedIncoming, ...kept];
       });
     },
-    [activeSession.id, rubric],
+    [activeSession, activeSubject.id, allSessions, rubric],
   );
 
   const loadSampleSet15 = useCallback(() => {
@@ -478,32 +859,48 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       rubric,
       activePromptVersion.version,
       isDemoMode ? 'demo' : 'live',
+      activeSubject.id,
     );
-    setEvaluations((prev) => [...samples, ...prev]);
+    setAllEvaluations((prev) => [...samples, ...prev]);
     return samples.length;
-  }, [activePromptVersion.version, activeSession.id, isDemoMode, rubric]);
+  }, [
+    activePromptVersion.version,
+    activeSession.id,
+    activeSubject.id,
+    isDemoMode,
+    rubric,
+  ]);
 
   const removeSampleRows = useCallback(() => {
     let removedCount = 0;
-    setEvaluations((prev) => {
-      const kept = prev.filter((item) => {
+    setAllEvaluations((prev) =>
+      prev.filter((item) => {
         const isSampleInActive =
           item.sessionId === activeSession.id && item.tag === 'Sample';
         if (isSampleInActive) removedCount += 1;
         return !isSampleInActive;
-      });
-      return kept;
-    });
+      }),
+    );
     return removedCount;
   }, [activeSession.id]);
 
-  const addBatchRun = useCallback((snapshot: BatchRunSnapshot) => {
-    setBatchRuns((prev) => [snapshot, ...prev.slice(0, 29)]);
-  }, []);
+  const addBatchRun = useCallback(
+    (snapshot: BatchRunSnapshot) => {
+      const tagged: BatchRunSnapshot = {
+        ...snapshot,
+        subjectId: snapshot.subjectId ?? activeSubject.id,
+        sessionId: snapshot.sessionId ?? activeSession.id,
+      };
+      setAllBatchRuns((prev) => [tagged, ...prev.slice(0, 39)]);
+    },
+    [activeSession.id, activeSubject.id],
+  );
 
   const clearBatchRuns = useCallback(() => {
-    setBatchRuns([]);
-  }, []);
+    setAllBatchRuns((prev) =>
+      prev.filter((r) => r.subjectId && r.subjectId !== activeSubject.id),
+    );
+  }, [activeSubject.id]);
 
   const setClassMeta = useCallback((meta: ClassMetadata) => {
     setClassMetaState(meta);
@@ -512,112 +909,39 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
   const clearAllStudentData = useCallback(() => {
     const freshSession: EvaluationSession = {
       id: `session-${Date.now()}`,
+      subjectId: activeSubject.id,
       name: createDefaultSessionName(),
       createdAt: new Date().toISOString(),
       questionId: rubric.id,
       question: rubric.question,
+      rubricSnapshot: rubric,
     };
-    setEvaluations([]);
-    setSessions([freshSession]);
+    setAllEvaluations([]);
+    setAllSessions([freshSession]);
     setActiveSessionIdState(freshSession.id);
     setSelectedEvaluationId(null);
-    setBatchRuns([]);
-  }, [rubric.id, rubric.question]);
-
-  const restoreFromBackup = useCallback(
-    (bundle: RubriCheckBackupBundle) => {
-      const fallbackRubric = bundle.activeRubric ?? rubric;
-      const incomingSessions = Array.isArray(bundle.sessions)
-        ? bundle.sessions
-        : [];
-      const mergedSessionMap = new Map<string, EvaluationSession>();
-      for (const s of sessions) mergedSessionMap.set(s.id, s);
-      for (const s of incomingSessions) {
-        if (s?.id) mergedSessionMap.set(s.id, s);
-      }
-      const nextSessions = Array.from(mergedSessionMap.values());
-      const fallbackSessionId =
-        bundle.activeSessionId && mergedSessionMap.has(bundle.activeSessionId)
-          ? bundle.activeSessionId
-          : (nextSessions[0]?.id ?? activeSession.id);
-
-      setSessions(nextSessions);
-
-      setEvaluations((prev) => {
-        const map = new Map(prev.map((item) => [item.id, item]));
-        for (const rawItem of bundle.evaluations) {
-          if (!rawItem?.id) continue;
-          const normalized = normalizeEvaluationRecord(
-            rawItem,
-            rawItem.sessionId || fallbackSessionId,
-            fallbackRubric,
-          );
-          map.set(normalized.id, normalized);
-        }
-        return Array.from(map.values()).sort(
-          (a, b) =>
-            new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime(),
-        );
-      });
-
-      if (Array.isArray(bundle.batchRuns)) {
-        setBatchRuns((prev) => {
-          const map = new Map(prev.map((r) => [r.id, r]));
-          for (const rawRun of bundle.batchRuns as BatchRunSnapshot[]) {
-            if (rawRun?.id) map.set(rawRun.id, rawRun);
-          }
-          return Array.from(map.values()).sort(
-            (a, b) =>
-              new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime(),
-          );
-        });
-      }
-
-      if (Array.isArray(bundle.promptVersions) && bundle.promptVersions.length > 0) {
-        setPromptVersions((prev) => {
-          const map = new Map(prev.map((p) => [p.id, p]));
-          for (const p of bundle.promptVersions) {
-            if (p?.id) map.set(p.id, p);
-          }
-          return Array.from(map.values()).sort((a, b) => b.version - a.version);
-        });
-      }
-
-      if (Array.isArray(bundle.rubricsHistory) && bundle.rubricsHistory.length > 0) {
-        const mergedRubrics = new Map(rubricsHistory.map((r) => [r.id, r]));
-        for (const r of bundle.rubricsHistory) {
-          if (r?.id) mergedRubrics.set(r.id, r);
-        }
-        const nextRubrics = Array.from(mergedRubrics.values());
-        setRubricsHistory(nextRubrics);
-        saveRubricsHistory(nextRubrics);
-      }
-
-      if (bundle.activeRubric?.criteria?.length) {
-        setRubricState(bundle.activeRubric);
-      }
-
-      if (bundle.responsibleAiChecklist) {
-        safeWriteJson(RESPONSIBLE_AI_CHECKLIST_KEY, bundle.responsibleAiChecklist);
-      }
-      if (bundle.biasCheck) {
-        safeWriteJson(BIAS_CHECK_STORE_KEY, bundle.biasCheck);
-      }
-      if (bundle.classMeta) {
-        setClassMetaState(bundle.classMeta);
-      }
-
-      refreshStorageUsage();
-    },
-    [activeSession.id, refreshStorageUsage, rubric, rubricsHistory, sessions],
-  );
+    setAllBatchRuns([]);
+  }, [activeSubject.id, rubric]);
 
   const loadDemoData = useCallback(() => {
     setDemoMode(true);
     const defaultRubric = createDefaultRubric();
-    setRubricState(defaultRubric);
-    const seeds = createDemoSeedEvaluations(activeSession.id);
-    setEvaluations((prev) => {
+    const subjRubric: Rubric = {
+      ...defaultRubric,
+      subjectId: activeSubject.id,
+      title: activeSubject.code
+        ? `${activeSubject.code} • ${activeSubject.name}`
+        : activeSubject.name,
+    };
+    setRubricState(subjRubric);
+    const seeds = createDemoSeedEvaluations(activeSession.id).map((seed) => ({
+      ...seed,
+      id: `${seed.id}-${activeSubject.id}`,
+      subjectId: activeSubject.id,
+      sessionId: activeSession.id,
+      rubricSnapshot: subjRubric,
+    }));
+    setAllEvaluations((prev) => {
       const map = new Map(prev.map((e) => [e.id, e]));
       for (const seed of seeds) {
         map.set(seed.id, seed);
@@ -628,26 +952,38 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       );
     });
     setSelectedEvaluationId(null);
-  }, [activeSession.id, setDemoMode]);
+  }, [activeSession.id, activeSubject.code, activeSubject.id, activeSubject.name, setDemoMode]);
 
   return (
     <WorkspaceContext.Provider
       value={{
+        subjects,
+        activeSubjectId: activeSubject.id,
+        activeSubject,
+        setActiveSubjectId,
+        createSubject,
+        updateSubject,
+        archiveSubject,
+        deleteSubject,
         rubric,
         rubricsHistory,
+        subjectRubrics,
         setRubric,
         resetRubricToDefault,
         promptVersions,
         activePromptVersion,
         saveNewPromptVersion,
         restorePromptVersion,
+        allSessions,
         sessions,
         activeSessionId: activeSession.id,
         activeSession,
         setActiveSessionId,
         startNewSession,
         renameSession,
-        evaluations,
+        deleteSession,
+        allEvaluations,
+        evaluations: subjectEvaluations,
         activeSessionEvaluations,
         selectedEvaluationId,
         setSelectedEvaluationId,
@@ -656,16 +992,17 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
         updateEvaluation,
         verifyEvaluation,
         deleteEvaluations,
+        moveEvaluationsToSubject,
         importEvaluationRecords,
         loadSampleSet15,
         removeSampleRows,
+        allBatchRuns,
         batchRuns,
         addBatchRun,
         clearBatchRuns,
         classMeta,
         setClassMeta,
         clearAllStudentData,
-        restoreFromBackup,
         loadDemoData,
         storageUsage,
         migrationResult,

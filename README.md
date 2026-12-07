@@ -1,6 +1,6 @@
 # RubriCheck — Rubric-Based Answer Feedback Assistant for Faculty
 
-**RubriCheck** is a calm, boutique faculty studio for rubric-grounded student answer evaluation. AI generates evidence-quoted draft assessments, improvement tips, and rubric-grounded student self-corrections, while faculty retain final grading authority through per-criterion overrides, verification stamping, batch calibration, style-bias auditing, printable Class Results PDFs, and readable A4 Evaluation Records PDFs.
+**RubriCheck** is a calm, boutique faculty studio for rubric-grounded student answer evaluation. Organize courses cleanly with **Subjects** history, generate evidence-quoted draft assessments and self-corrections, retain final faculty grading authority via per-criterion overrides and verification stamps, run batch calibration and style-bias audits, and export readable **Class Results PDFs** and **Evaluation Records PDFs**.
 
 ---
 
@@ -50,7 +50,8 @@
 ## Privacy, Local Persistence & Multimodal Inputs
 
 - **Browser-Local Unified Store (`evaluations`)**: Every evaluation record, session, rubric, prompt version, and batch run is stored **in this browser only** (`localStorage`). Nothing is preloaded automatically; existing legacy keys are safely migrated once without deleting old keys, and quota errors trigger a toast alert.
-- **Archival Records PDF & CSV**: Download **Records PDF** regularly from Batch Test or Saved Records for readable archival copies (choose scope, answers, corrections, and unverified rows). PDF is for reading and printing; use **Download CSV/Excel** and **Import from CSV** to re-import marks or student rows.
+- **Subjects & Safe Migration (`/subjects`, `/subjects/:id`)**: Switch active subjects from the top bar Blush chip (`+ New subject`, search, remember last active subject). All existing prior records migrate safely into **"General"** (renamable to *Java*, etc., or movable per row / bulk via **Move to subject**). Every view—Dashboard, Rubric Builder, Evaluate, Batch Test, Bias Check, Project Report, Class Results, and Records PDF—reads strictly from the active subject, while past subjects open read-only until you click **Edit / Continue this subject**.
+- **Archival Records PDF & CSV**: Download **Records PDF** regularly from Batch Test or Saved Records for readable archival copies (choose **This subject**, **All subjects**, or **A past session**, plus toggles for answers, corrections, and unverified rows). PDF is for reading and printing; use **Download CSV/Excel** and **Import from CSV** (including the **Subject** column) to re-import marks or student rows.
 - **Media Privacy**: Uploaded images and PDFs are sent to the Gemini API for transcription when using Live Mode and are **never** saved in `localStorage`. Only confirmed text, marks, and faculty-approved corrections are stored.
 - **Input Modes**: Type answers directly, capture via rear camera (**Take photo**), or upload **JPG/PNG/WEBP** images and **PDF** scripts (up to `10 MB`; images compressed client-side to `≤1600px`). Multi-page PDFs support *"one answer per page"* with per-thumbnail **Roll No** and **Student Name** inputs plus **Confirm transcription** review.
 - **Known Limitation**: Handwriting recognition can misread words; low-legibility scans automatically flag `Needs faculty review` and surface a warning notice on student feedback sheets.

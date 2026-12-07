@@ -146,12 +146,16 @@ function buildVariants(sourceAnswer: string): BiasVariant[] {
 
 export function BiasCheckPage() {
   const { isDemoMode } = useDemoMode();
-  const { rubric, activePromptVersion, evaluations } = useWorkspace();
+  const { rubric, activeSubject, activePromptVersion, evaluations } =
+    useWorkspace();
   const { showToast } = useToast();
+  const subjectStorageKey = `${STORAGE_KEY}:${activeSubject.id}`;
 
   const [sourceAnswer, setSourceAnswer] = useState<string>(() => {
     try {
-      const saved = localStorage.getItem(STORAGE_KEY);
+      const saved =
+        localStorage.getItem(subjectStorageKey) ??
+        localStorage.getItem(STORAGE_KEY);
       if (saved) {
         const parsed = JSON.parse(saved) as { sourceAnswer?: string };
         if (parsed.sourceAnswer) return parsed.sourceAnswer;
@@ -164,7 +168,9 @@ export function BiasCheckPage() {
 
   const [variants, setVariants] = useState<BiasVariant[]>(() => {
     try {
-      const saved = localStorage.getItem(STORAGE_KEY);
+      const saved =
+        localStorage.getItem(subjectStorageKey) ??
+        localStorage.getItem(STORAGE_KEY);
       if (saved) {
         const parsed = JSON.parse(saved) as { variants?: BiasVariant[] };
         if (Array.isArray(parsed.variants) && parsed.variants.length === 5) {
@@ -184,6 +190,36 @@ export function BiasCheckPage() {
 
   useEffect(() => {
     try {
+      const saved = localStorage.getItem(subjectStorageKey);
+      if (saved) {
+        const parsed = JSON.parse(saved) as {
+          sourceAnswer?: string;
+          variants?: BiasVariant[];
+        };
+        if (parsed.sourceAnswer) setSourceAnswer(parsed.sourceAnswer);
+        if (Array.isArray(parsed.variants) && parsed.variants.length === 5) {
+          setVariants(
+            parsed.variants.map((v) => ({
+              ...v,
+              status: v.status === 'running' ? 'idle' : v.status,
+            })),
+          );
+          return;
+        }
+      }
+    } catch {
+      // Ignore storage errors.
+    }
+    setSourceAnswer(DEFAULT_CORRECT_ANSWER);
+    setVariants(buildVariants(DEFAULT_CORRECT_ANSWER));
+  }, [subjectStorageKey]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(
+        subjectStorageKey,
+        JSON.stringify({ sourceAnswer, variants }),
+      );
       localStorage.setItem(
         STORAGE_KEY,
         JSON.stringify({ sourceAnswer, variants }),
@@ -191,7 +227,7 @@ export function BiasCheckPage() {
     } catch {
       // Ignore storage write errors.
     }
-  }, [sourceAnswer, variants]);
+  }, [sourceAnswer, subjectStorageKey, variants]);
 
   const handleSourceChange = (next: string) => {
     setSourceAnswer(next);

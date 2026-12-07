@@ -20,8 +20,24 @@ export interface RubricCriterion {
   zeroDescriptor: string;
 }
 
+export type SubjectColorTag = 'blush' | 'champagne' | 'ivory' | 'rose' | 'sand';
+
+export interface Subject {
+  id: string;
+  name: string;
+  code: string;
+  classSection: string;
+  semester: string;
+  facultyName: string;
+  colorTag: SubjectColorTag;
+  createdAt: string;
+  archived: boolean;
+  isDefaultGeneral?: boolean;
+}
+
 export interface Rubric {
   id: string;
+  subjectId?: string;
   title: string;
   question: string;
   criteria: RubricCriterion[];
@@ -76,10 +92,12 @@ export type FacultyStatus = 'ai_draft' | 'verified';
 
 export interface EvaluationSession {
   id: string;
+  subjectId: string;
   name: string;
   createdAt: string;
   questionId: string;
   question: string;
+  rubricSnapshot?: Rubric;
 }
 
 export interface ClassMetadata {
@@ -91,6 +109,7 @@ export interface EvaluationRecord {
   id: string;
   createdAt: string;
   updatedAt?: string;
+  subjectId: string;
   sessionId: string;
   rollNo: string;
   studentName: string;

@@ -51,6 +51,7 @@ function buildFailureReason(
 export function ProjectReportPage() {
   const { isDemoMode } = useDemoMode();
   const {
+    activeSubject,
     rubric,
     promptVersions,
     evaluations,
@@ -183,7 +184,8 @@ export function ProjectReportPage() {
         <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
           <div>
             <span className="inline-flex items-center gap-2 rounded-full border border-border bg-champagne/75 px-3 py-1 text-xs font-semibold text-mocha">
-              RubriCheck P05 Project Report
+              RubriCheck P05 Project Report • {activeSubject.name}
+              {activeSubject.code ? ` (${activeSubject.code})` : ''}
             </span>
             <h2 className="mt-2.5 font-heading text-2xl font-semibold text-mocha sm:text-3xl">
               {rubric.title} — Evaluation Report

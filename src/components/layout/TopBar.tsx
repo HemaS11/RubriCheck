@@ -6,6 +6,7 @@ import { useDemoMode } from '../../context/DemoModeContext';
 import { useToast } from '../../context/ToastContext';
 import { testGeminiConnection } from '../../lib/llm';
 import { Logo } from '../ui/Logo';
+import { SubjectSwitcher } from './SubjectSwitcher';
 
 interface TopBarProps {
   activeNav: NavItem;
@@ -50,8 +51,10 @@ export function TopBar({ activeNav }: TopBarProps) {
           </div>
         </div>
 
-        {/* Right: Test API Connection + Demo-mode switch */}
-        <div className="flex shrink-0 items-center gap-1.5 sm:gap-2.5">
+        {/* Right: Active Subject Switcher + Test API Connection + Demo-mode switch */}
+        <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
+          <SubjectSwitcher />
+
           <button
             type="button"
             onClick={() => void handleTestApiConnection()}
@@ -64,7 +67,7 @@ export function TopBar({ activeNav }: TopBarProps) {
             <span className="hidden lg:inline">
               {isTestingApi ? 'Testing...' : 'Test API connection'}
             </span>
-            <span className="lg:hidden">
+            <span className="hidden sm:inline lg:hidden">
               {isTestingApi ? '...' : 'Test API'}
             </span>
           </button>

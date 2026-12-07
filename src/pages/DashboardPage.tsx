@@ -33,8 +33,13 @@ function getEffectiveScore(record: EvaluationRecord): number | null {
 
 export function DashboardPage() {
   const { isDemoMode } = useDemoMode();
-  const { evaluations, rubric, setSelectedEvaluationId, loadDemoData } =
-    useWorkspace();
+  const {
+    activeSubject,
+    evaluations,
+    rubric,
+    setSelectedEvaluationId,
+    loadDemoData,
+  } = useWorkspace();
   const { showToast } = useToast();
   const prefersReducedMotion = useReducedMotion();
   const navigate = useNavigate();
@@ -141,10 +146,19 @@ export function DashboardPage() {
       {/* Top header strip with Load demo data, Evaluate Answer, and Generate Project Report */}
       <div className="flex flex-col justify-between gap-4 rounded-3xl border border-border bg-paper p-6 shadow-stationery sm:flex-row sm:items-center">
         <div>
-          <span className="inline-flex items-center gap-2 rounded-full border border-border bg-champagne/75 px-3 py-1 text-xs font-semibold text-mocha">
-            <Sparkles className="h-3.5 w-3.5" />
-            {isDemoMode ? 'Demo Cohort Active' : 'Live Faculty Records'}
-          </span>
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="inline-flex items-center gap-2 rounded-full border border-border bg-champagne/75 px-3 py-1 text-xs font-semibold text-mocha">
+              <Sparkles className="h-3.5 w-3.5" />
+              {isDemoMode ? 'Demo Cohort Active' : 'Live Faculty Records'}
+            </span>
+            <Link
+              to="/subjects"
+              className="inline-flex items-center gap-1.5 rounded-full border border-mocha/25 bg-blush/75 px-3 py-1 text-xs font-semibold text-mocha hover:bg-blush"
+            >
+              {activeSubject.name}
+              {activeSubject.code ? ` (${activeSubject.code})` : ''}
+            </Link>
+          </div>
           <h2 className="mt-2.5 font-heading text-2xl font-semibold text-mocha">
             {rubric.title}
           </h2>

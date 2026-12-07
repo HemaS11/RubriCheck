@@ -44,6 +44,8 @@ export function SavedRecordsSection({
   onImportCsv,
 }: SavedRecordsSectionProps) {
   const {
+    subjects,
+    activeSubject,
     evaluations,
     sessions,
     activeSessionId,
@@ -52,11 +54,13 @@ export function SavedRecordsSection({
     renameSession,
     batchRuns,
     promptVersions,
-    rubricsHistory,
+    subjectRubrics,
     storageUsage,
     setSelectedEvaluationId,
+    moveEvaluationsToSubject,
     clearAllStudentData,
   } = useWorkspace();
+  const rubricsHistory = subjectRubrics;
   const { showToast } = useToast();
   const navigate = useNavigate();
 
@@ -515,17 +519,53 @@ export function SavedRecordsSection({
                               </span>
                             </div>
 
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setSelectedEvaluationId(rec.id);
-                                navigate('/evaluate');
-                              }}
-                              className="inline-flex cursor-pointer items-center gap-1 text-[11px] font-semibold text-mocha hover:underline"
-                            >
-                              Open
-                              <ExternalLink className="h-3 w-3" />
-                            </button>
+                            <div className="flex items-center gap-2">
+                              {subjects.length > 1 && (
+                                <select
+                                  aria-label={`Move ${rec.rollNo} to another subject`}
+                                  defaultValue=""
+                                  onChange={(e) => {
+                                    const destId = e.target.value;
+                                    if (!destId) return;
+                                    moveEvaluationsToSubject([rec.id], destId);
+                                    const destName =
+                                      subjects.find((s) => s.id === destId)
+                                        ?.name ?? 'subject';
+                                    showToast({
+                                      title: `Moved ${rec.rollNo} to "${destName}"`,
+                                      tone: 'success',
+                                    });
+                                  }}
+                                  className="rounded-lg border border-border bg-bg px-1.5 py-0.5 text-[10px] font-medium text-mocha"
+                                >
+                                  <option value="" disabled>
+                                    Move to...
+                                  </option>
+                                  {subjects
+                                    .filter(
+                                      (s) =>
+                                        s.id !== activeSubject.id && !s.archived,
+                                    )
+                                    .map((s) => (
+                                      <option key={s.id} value={s.id}>
+                                        {s.name}
+                                      </option>
+                                    ))}
+                                </select>
+                              )}
+
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setSelectedEvaluationId(rec.id);
+                                  navigate('/evaluate');
+                                }}
+                                className="inline-flex cursor-pointer items-center gap-1 text-[11px] font-semibold text-mocha hover:underline"
+                              >
+                                Open
+                                <ExternalLink className="h-3 w-3" />
+                              </button>
+                            </div>
                           </div>
                         </div>
                       ))}

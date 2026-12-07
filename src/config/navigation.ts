@@ -1,4 +1,5 @@
 import {
+  BookOpen,
   ClipboardList,
   FileCheck2,
   Layers,
@@ -30,6 +31,17 @@ export const NAV_ITEMS: NavItem[] = [
     description:
       'Track grading cadence, rubric alignment, and recent cohort feedback summaries at a glance.',
     accentTone: 'blush',
+  },
+  {
+    id: 'subjects',
+    label: 'Subjects',
+    mobileLabel: 'Subjects',
+    path: '/subjects',
+    icon: BookOpen,
+    eyebrow: 'Course Archives',
+    description:
+      'Organize rubrics, exam sessions, and student evaluations separately by course or subject.',
+    accentTone: 'champagne',
   },
   {
     id: 'rubric-builder',
@@ -89,5 +101,8 @@ export const NAV_ITEMS: NavItem[] = [
 ];
 
 export function getNavItemByPath(pathname: string): NavItem {
+  if (pathname.startsWith('/subjects/')) {
+    return NAV_ITEMS.find((item) => item.path === '/subjects') ?? NAV_ITEMS[0];
+  }
   return NAV_ITEMS.find((item) => item.path === pathname) ?? NAV_ITEMS[0];
 }

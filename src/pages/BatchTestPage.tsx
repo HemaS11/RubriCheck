@@ -1,6 +1,7 @@
 import { motion, useReducedMotion } from 'framer-motion';
 import {
   AlertTriangle,
+  ArrowRightLeft,
   Check,
   ChevronDown,
   ChevronUp,
@@ -75,10 +76,14 @@ export function BatchTestPage() {
   const { isDemoMode } = useDemoMode();
   const {
     rubric,
+    subjects,
+    activeSubject,
     evaluations,
     sessions,
     activeSession,
     activeSessionEvaluations,
+    setActiveSessionId,
+    startNewSession,
     activePromptVersion,
     batchRuns,
     addBatchRun,
@@ -87,6 +92,7 @@ export function BatchTestPage() {
     updateEvaluation,
     verifyEvaluation,
     deleteEvaluations,
+    moveEvaluationsToSubject,
     importEvaluationRecords,
     loadSampleSet15,
     removeSampleRows,
@@ -109,6 +115,8 @@ export function BatchTestPage() {
   const [pendingDeleteIds, setPendingDeleteIds] = useState<string[] | null>(
     null,
   );
+  const [moveTargetIds, setMoveTargetIds] = useState<string[] | null>(null);
+  const [moveDestinationSubjectId, setMoveDestinationSubjectId] = useState<string>('');
   const [recordsPdfModalOpen, setRecordsPdfModalOpen] = useState(false);
 
   const cancelRef = useRef(false);
@@ -445,6 +453,7 @@ export function BatchTestPage() {
     const created: EvaluationRecord = {
       id,
       createdAt: new Date().toISOString(),
+      subjectId: activeSubject.id,
       sessionId: activeSession.id,
       rollNo,
       studentName: `Student ${nextNum}`,
@@ -474,7 +483,11 @@ export function BatchTestPage() {
   };
 
   const handleDownloadTemplateCsv = () => {
-    const csvContent = buildTeacherTemplateCsv(sessionRecords);
+    const csvContent = buildTeacherTemplateCsv(
+      sessionRecords,
+      subjects,
+      activeSubject.name,
+    );
     const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
@@ -515,29 +528,41 @@ export function BatchTestPage() {
 
         const baseTs = Date.now();
         const createdRecords: EvaluationRecord[] = parsed.rows.map(
-          (row, idx) => ({
-            id: `eval-csv-${baseTs}-${idx + 1}`,
-            createdAt: new Date(baseTs + idx).toISOString(),
-            sessionId: activeSession.id,
-            rollNo: row.rollNo,
-            studentName: row.studentName,
-            studentLabel: `${row.rollNo} • ${row.studentName}`,
-            questionId: rubric.id,
-            question: rubric.question,
-            rubricSnapshot: rubric,
-            answer: row.answer,
-            sourceType: 'typed',
-            tag: 'CSV Import',
-            aiResult: null,
-            aiTotal: null,
-            mode: isDemoMode ? 'demo' : 'live',
-            provider: isDemoMode ? 'demo' : 'gemini',
-            promptVersion: activePromptVersion.version,
-            promptLabel: `Optimized (v${activePromptVersion.version})`,
-            facultyStatus: 'ai_draft',
-            teacherMark: row.teacherMark,
-            verification: null,
-          }),
+          (row, idx) => {
+            const matchedSubject = row.subjectName
+              ? subjects.find(
+                  (s) =>
+                    s.name.toLowerCase() === row.subjectName!.toLowerCase(),
+                )
+              : undefined;
+            return {
+              id: `eval-csv-${baseTs}-${idx + 1}`,
+              createdAt: new Date(baseTs + idx).toISOString(),
+              subjectId: matchedSubject?.id ?? activeSubject.id,
+              sessionId:
+                matchedSubject && matchedSubject.id !== activeSubject.id
+                  ? ''
+                  : activeSession.id,
+              rollNo: row.rollNo,
+              studentName: row.studentName,
+              studentLabel: `${row.rollNo} • ${row.studentName}`,
+              questionId: rubric.id,
+              question: rubric.question,
+              rubricSnapshot: rubric,
+              answer: row.answer,
+              sourceType: 'typed',
+              tag: 'CSV Import',
+              aiResult: null,
+              aiTotal: null,
+              mode: isDemoMode ? 'demo' : 'live',
+              provider: isDemoMode ? 'demo' : 'gemini',
+              promptVersion: activePromptVersion.version,
+              promptLabel: `Optimized (v${activePromptVersion.version})`,
+              facultyStatus: 'ai_draft',
+              teacherMark: row.teacherMark,
+              verification: null,
+            };
+          },
         );
 
         importEvaluationRecords(createdRecords);
@@ -582,7 +607,7 @@ export function BatchTestPage() {
   };
 
   const handleDownloadCsv = (targetRecords = sessionRecords) => {
-    const csv = `\uFEFF${buildBatchExportCsv(targetRecords)}`;
+    const csv = `\uFEFF${buildBatchExportCsv(targetRecords, subjects)}`;
     const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
@@ -702,12 +727,39 @@ export function BatchTestPage() {
         <div className="flex flex-col justify-between gap-4 lg:flex-row lg:items-center">
           <div className="max-w-2xl">
             <div className="flex flex-wrap items-center gap-2">
+              <span className="inline-flex items-center gap-1.5 rounded-full border border-mocha/25 bg-blush/75 px-3 py-1 text-xs font-semibold text-mocha">
+                {activeSubject.name}
+                {activeSubject.code ? ` (${activeSubject.code})` : ''}
+              </span>
               <span className="inline-flex items-center gap-1.5 rounded-full border border-border bg-champagne/75 px-3 py-1 text-xs font-semibold text-mocha tabular-nums">
                 {scoredRecords.length} students evaluated
               </span>
-              <span className="rounded-full border border-border bg-bg px-3 py-1 text-xs font-medium text-mocha-muted">
-                {activeSession.name}
-              </span>
+              <select
+                aria-label="Continue session on Batch Test"
+                value={activeSession.id}
+                onChange={(e) => setActiveSessionId(e.target.value)}
+                className="rounded-full border border-border bg-bg px-3 py-1 text-xs font-medium text-mocha"
+              >
+                {sessions.map((s) => (
+                  <option key={s.id} value={s.id}>
+                    {s.name}
+                  </option>
+                ))}
+              </select>
+              <button
+                type="button"
+                onClick={() => {
+                  const created = startNewSession();
+                  showToast({
+                    title: 'Started new session',
+                    description: created.name,
+                    tone: 'success',
+                  });
+                }}
+                className="cursor-pointer rounded-full border border-border bg-bg px-3 py-1 text-xs font-semibold text-mocha hover:bg-champagne/45"
+              >
+                + Start new session
+              </button>
             </div>
             <h2 className="mt-3 font-heading text-2xl font-semibold text-mocha">
               Batch Test &amp; Unified Evaluation Ledger
@@ -984,14 +1036,33 @@ export function BatchTestPage() {
             </div>
 
             {selectedIdsList.length > 0 && (
-              <button
-                type="button"
-                onClick={() => setPendingDeleteIds(selectedIdsList)}
-                className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-mocha/40 bg-blush/70 px-3 py-1.5 text-xs font-semibold text-mocha hover:bg-blush"
-              >
-                <Trash2 className="h-3.5 w-3.5" />
-                Delete selected ({selectedIdsList.length})
-              </button>
+              <div className="flex flex-wrap items-center gap-2">
+                {subjects.length > 1 && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const fallbackDest =
+                        subjects.find((s) => s.id !== activeSubject.id)?.id ??
+                        activeSubject.id;
+                      setMoveDestinationSubjectId(fallbackDest);
+                      setMoveTargetIds(selectedIdsList);
+                    }}
+                    className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-border bg-champagne/75 px-3 py-1.5 text-xs font-semibold text-mocha hover:bg-champagne"
+                  >
+                    <ArrowRightLeft className="h-3.5 w-3.5" />
+                    Move to subject ({selectedIdsList.length})
+                  </button>
+                )}
+
+                <button
+                  type="button"
+                  onClick={() => setPendingDeleteIds(selectedIdsList)}
+                  className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-mocha/40 bg-blush/70 px-3 py-1.5 text-xs font-semibold text-mocha hover:bg-blush"
+                >
+                  <Trash2 className="h-3.5 w-3.5" />
+                  Delete selected ({selectedIdsList.length})
+                </button>
+              </div>
             )}
           </div>
         )}
@@ -1388,6 +1459,26 @@ export function BatchTestPage() {
                               <PencilLine className="h-3.5 w-3.5" />
                             </button>
 
+                            {subjects.length > 1 && (
+                              <button
+                                type="button"
+                                disabled={isRunning}
+                                onClick={() => {
+                                  const fallbackDest =
+                                    subjects.find(
+                                      (s) => s.id !== activeSubject.id,
+                                    )?.id ?? activeSubject.id;
+                                  setMoveDestinationSubjectId(fallbackDest);
+                                  setMoveTargetIds([rec.id]);
+                                }}
+                                aria-label={`Move ${rec.rollNo} to another subject`}
+                                title="Move to subject"
+                                className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-lg border border-border bg-bg text-mocha hover:bg-champagne/55 disabled:opacity-40"
+                              >
+                                <ArrowRightLeft className="h-3.5 w-3.5" />
+                              </button>
+                            )}
+
                             <button
                               type="button"
                               disabled={isRunning}
@@ -1688,7 +1779,80 @@ export function BatchTestPage() {
         onClose={() => setRecordsPdfModalOpen(false)}
         sessions={sessions}
         activeSessionId={activeSession.id}
+        activeSubjectId={activeSubject.id}
       />
+
+      {/* Move to Subject Modal */}
+      {moveTargetIds && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Move records to subject"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-mocha/35 p-4 backdrop-blur-xs"
+        >
+          <div className="w-full max-w-sm space-y-4 rounded-3xl border border-border bg-paper p-6 shadow-stationery-lg">
+            <h4 className="font-heading text-lg font-semibold text-mocha">
+              Move {moveTargetIds.length} record
+              {moveTargetIds.length === 1 ? '' : 's'} to subject
+            </h4>
+            <div>
+              <label
+                htmlFor="move-destination-subject"
+                className="block text-xs font-semibold text-mocha-muted uppercase"
+              >
+                Target Subject
+              </label>
+              <select
+                id="move-destination-subject"
+                value={moveDestinationSubjectId}
+                onChange={(e) => setMoveDestinationSubjectId(e.target.value)}
+                className="mt-1.5 w-full rounded-xl border border-border bg-bg px-3 py-2 text-xs font-semibold text-mocha"
+              >
+                {subjects
+                  .filter((s) => s.id !== activeSubject.id && !s.archived)
+                  .map((s) => (
+                    <option key={s.id} value={s.id}>
+                      {s.name}
+                      {s.code ? ` (${s.code})` : ''}
+                    </option>
+                  ))}
+              </select>
+            </div>
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setMoveTargetIds(null)}
+                className="cursor-pointer rounded-2xl border border-border bg-bg px-4 py-2 text-xs font-semibold text-mocha"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={!moveDestinationSubjectId}
+                onClick={() => {
+                  const moved = moveEvaluationsToSubject(
+                    moveTargetIds,
+                    moveDestinationSubjectId,
+                  );
+                  const destName =
+                    subjects.find((s) => s.id === moveDestinationSubjectId)
+                      ?.name ?? 'target subject';
+                  setMoveTargetIds(null);
+                  setSelectedIds({});
+                  showToast({
+                    title: `Moved ${moved} record${moved === 1 ? '' : 's'} to "${destName}"`,
+                    tone: 'success',
+                  });
+                }}
+                className="inline-flex cursor-pointer items-center gap-1.5 rounded-2xl bg-mocha px-4 py-2 text-xs font-semibold text-ivory shadow-stationery disabled:opacity-45"
+              >
+                <ArrowRightLeft className="h-3.5 w-3.5" />
+                Move Records
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Delete Confirmation Modal (Single or Multi-Select) */}
       {pendingDeleteIds && (

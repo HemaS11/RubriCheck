@@ -1,4 +1,4 @@
-import type { EvaluationRecord } from '../types/rubricheck';
+import type { EvaluationRecord, Subject } from '../types/rubricheck';
 
 export function escapeCsvCell(value: string | number | boolean): string {
   const str = String(value);
@@ -11,17 +11,24 @@ export function escapeCsvCell(value: string | number | boolean): string {
 export function buildTeacherTemplateCsv(
   records: Array<{
     id: string;
+    subjectId?: string;
     rollNo: string;
     studentName: string;
     answer: string;
     teacherMark: number | null;
   }>,
+  subjects: Subject[] = [],
+  defaultSubjectName = 'General',
 ): string {
-  const header = ['Roll No', 'Name', 'Answer', 'Teacher Mark'].join(',');
+  const subjectNameById = new Map(subjects.map((s) => [s.id, s.name]));
+  const header = ['Subject', 'Roll No', 'Name', 'Answer', 'Teacher Mark'].join(
+    ',',
+  );
   if (records.length === 0) {
     return [
       header,
       [
+        defaultSubjectName,
         'CS-201',
         'Asha Verma',
         'Polymorphism lets a superclass reference invoke overridden subclass methods at runtime.',
@@ -33,15 +40,27 @@ export function buildTeacherTemplateCsv(
   }
 
   const lines = records.map((row) =>
-    [row.rollNo, row.studentName, row.answer, row.teacherMark ?? '']
+    [
+      (row.subjectId ? subjectNameById.get(row.subjectId) : undefined) ??
+        defaultSubjectName,
+      row.rollNo,
+      row.studentName,
+      row.answer,
+      row.teacherMark ?? '',
+    ]
       .map(escapeCsvCell)
       .join(','),
   );
   return [header, ...lines].join('\n');
 }
 
-export function buildBatchExportCsv(records: EvaluationRecord[]): string {
+export function buildBatchExportCsv(
+  records: EvaluationRecord[],
+  subjects: Subject[] = [],
+): string {
+  const subjectNameById = new Map(subjects.map((s) => [s.id, s.name]));
   const header = [
+    'Subject',
     'Roll No',
     'Name',
     'Answer',
@@ -74,6 +93,7 @@ export function buildBatchExportCsv(records: EvaluationRecord[]): string {
             : 'AI draft';
 
     return [
+      subjectNameById.get(rec.subjectId) ?? 'General',
       rec.rollNo,
       rec.studentName,
       rec.answer,
@@ -148,6 +168,7 @@ export function parseCsvRows(csvText: string): string[][] {
 }
 
 export interface ImportedCsvStudentRow {
+  subjectName?: string;
   rollNo: string;
   studentName: string;
   answer: string;
@@ -184,6 +205,9 @@ export function parseStudentBatchCsv(csvText: string): ParsedBatchCsvResult {
   }
 
   const headers = parsed[0].map((h) => h.trim().toLowerCase());
+  const subjectCol = headers.findIndex(
+    (h) => h === 'subject' || h === 'course' || h === 'subject name',
+  );
   const rollCol = headers.findIndex(
     (h) =>
       h === 'roll no' ||
@@ -212,13 +236,15 @@ export function parseStudentBatchCsv(csvText: string): ParsedBatchCsvResult {
       h === 'score',
   );
 
-  // Full student rows import (Roll No, Name, Answer, optional Teacher Mark)
+  // Full student rows import (optional Subject, Roll No, Name, Answer, optional Teacher Mark)
   if (answerCol !== -1) {
     const rows: ImportedCsvStudentRow[] = [];
     let skippedCount = 0;
 
     for (let i = 1; i < parsed.length; i += 1) {
       const line = parsed[i];
+      const subjectName =
+        subjectCol !== -1 ? (line[subjectCol] ?? '').trim() || undefined : undefined;
       const answer = (line[answerCol] ?? '').trim();
       const rawRoll = rollCol !== -1 ? (line[rollCol] ?? '').trim() : '';
       const rawName = nameCol !== -1 ? (line[nameCol] ?? '').trim() : '';
@@ -233,7 +259,7 @@ export function parseStudentBatchCsv(csvText: string): ParsedBatchCsvResult {
       const fallbackRoll = `CSV-${String(i).padStart(2, '0')}`;
       const rollNo = rawRoll || fallbackRoll;
       const studentName = rawName || `Student ${rollNo}`;
-      rows.push({ rollNo, studentName, answer, teacherMark });
+      rows.push({ subjectName, rollNo, studentName, answer, teacherMark });
     }
 
     return { kind: 'student_rows', rows, skippedCount };
@@ -242,7 +268,7 @@ export function parseStudentBatchCsv(csvText: string): ParsedBatchCsvResult {
   // Marks-only CSV update
   if (rollCol === -1 || markCol === -1) {
     throw new Error(
-      'CSV must include "Roll No, Name, Answer, Teacher Mark" (or "Roll No" / "ID" and "Teacher Mark").',
+      'CSV must include "Roll No, Name, Answer, Teacher Mark" (with optional "Subject" column).',
     );
   }
 

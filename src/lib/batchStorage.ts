@@ -24,6 +24,8 @@ export interface BatchRowState {
 
 export interface BatchRunSnapshot {
   id: string;
+  subjectId?: string;
+  sessionId?: string;
   timestamp: string;
   promptMode: PromptMode;
   promptLabel: string;

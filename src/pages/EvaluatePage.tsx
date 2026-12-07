@@ -141,7 +141,12 @@ export function EvaluatePage() {
   const { showToast } = useToast();
   const {
     rubric,
+    activeSubject,
+    sessions,
+    activeSession,
     activeSessionId,
+    setActiveSessionId,
+    startNewSession,
     activePromptVersion,
     evaluations,
     selectedEvaluationId,
@@ -205,6 +210,14 @@ export function EvaluatePage() {
     // Sync form only when switching selected record ID (preserves edits during re-evaluation)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectedEvaluationId]);
+
+  useEffect(() => {
+    setUploadedMedia(null);
+    setTranscribedScripts([]);
+    setActiveScriptIndex(0);
+    setErrorMessage(null);
+    setViewMode('edit');
+  }, [activeSubject.id]);
 
   const activeScript =
     inputMode === 'typed'
@@ -617,6 +630,7 @@ export function EvaluatePage() {
       const rec: EvaluationRecord = {
         id: recordId,
         createdAt: existing?.createdAt ?? new Date(baseTs + i).toISOString(),
+        subjectId: existing?.subjectId ?? activeSubject.id,
         sessionId: existing?.sessionId ?? activeSessionId,
         rollNo: resolvedRoll,
         studentName: resolvedName,
@@ -739,6 +753,7 @@ export function EvaluatePage() {
       const updatedRecord: EvaluationRecord = {
         id: existingRecordId ?? `eval-${Date.now()}`,
         createdAt: existingRecord?.createdAt ?? new Date().toISOString(),
+        subjectId: existingRecord?.subjectId ?? activeSubject.id,
         sessionId: existingRecord?.sessionId ?? activeSessionId,
         rollNo: resolvedRollNo,
         studentName: resolvedStudentName,
@@ -812,6 +827,7 @@ export function EvaluatePage() {
     activePromptVersion.version,
     activeScriptIndex,
     activeSessionId,
+    activeSubject.id,
     answerText,
     evaluations,
     inputMode,
@@ -890,13 +906,17 @@ export function EvaluatePage() {
     >
       {/* Top action strip */}
       <div className="flex flex-col justify-between gap-3 rounded-3xl border border-border bg-paper p-5 shadow-stationery sm:flex-row sm:items-center">
-        <div className="min-w-0">
+        <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-2">
-            <span className="rounded-full border border-border bg-blush/65 px-2.5 py-0.5 text-xs font-semibold text-mocha">
-              {activeRubric.title}
+            <span className="rounded-full border border-mocha/25 bg-blush/75 px-2.5 py-0.5 text-xs font-semibold text-mocha">
+              {activeSubject.name}
+              {activeSubject.code ? ` (${activeSubject.code})` : ''}
             </span>
             <span className="rounded-full border border-border bg-champagne/75 px-2.5 py-0.5 text-xs font-semibold text-mocha tabular-nums">
               Prompt v{activePromptVersion.version}
+            </span>
+            <span className="rounded-full border border-border bg-bg px-2.5 py-0.5 text-xs font-medium text-mocha-muted">
+              {activeSession.name}
             </span>
           </div>
           <h2 className="mt-2 truncate font-heading text-xl font-semibold text-mocha sm:text-2xl">
@@ -904,7 +924,37 @@ export function EvaluatePage() {
           </h2>
         </div>
 
-        <div className="no-print flex shrink-0 flex-wrap items-center gap-2.5">
+        <div className="no-print flex shrink-0 flex-wrap items-center gap-2">
+          {sessions.length > 0 && (
+            <select
+              aria-label="Continue session on Evaluate"
+              value={activeSession.id}
+              onChange={(e) => setActiveSessionId(e.target.value)}
+              className="max-w-[180px] rounded-2xl border border-border bg-bg px-3 py-2 text-xs font-semibold text-mocha"
+            >
+              {sessions.map((s) => (
+                <option key={s.id} value={s.id}>
+                  {s.name}
+                </option>
+              ))}
+            </select>
+          )}
+
+          <button
+            type="button"
+            onClick={() => {
+              const created = startNewSession();
+              showToast({
+                title: 'Started new session',
+                description: created.name,
+                tone: 'success',
+              });
+            }}
+            className="cursor-pointer rounded-2xl border border-border bg-bg px-3 py-2 text-xs font-semibold text-mocha hover:bg-champagne/45"
+          >
+            Start new session
+          </button>
+
           <button
             type="button"
             onClick={() => setPromptLabOpen(true)}

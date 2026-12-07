@@ -132,14 +132,16 @@ export function ResponsibleAIPage() {
               corrections are stored.
             </li>
             <li className="rounded-2xl border border-border bg-paper p-3.5">
-              <strong>Stored in this browser only:</strong> All evaluations,
-              sessions, rubrics, and prompt versions live exclusively in this
-              browser&apos;s{' '}
+              <strong>Stored in this browser only (scoped by subject):</strong>{' '}
+              All subjects, rubrics, exam sessions, evaluations, and prompt
+              versions live exclusively in this browser&apos;s{' '}
               <code className="rounded bg-bg px-1.5 py-0.5 text-xs">
                 localStorage
               </code>
-              . Download the <strong>Records PDF</strong> regularly to keep
-              readable copies, and use <strong>CSV</strong> to re-import data.
+              . Each subject keeps its data isolated, past subjects open
+              read-only by default, and downloading the{' '}
+              <strong>Records PDF</strong> regularly ensures readable archival
+              copies (use <strong>CSV</strong> to re-import data).
             </li>
             <li className="rounded-2xl border border-border bg-paper p-3.5">
               <strong>Gemini API disclosure:</strong> In Demo Mode, zero data

@@ -3,13 +3,14 @@ import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import type { EvaluationSession } from '../../types/rubricheck';
 
-export type RecordsPdfScope = 'current' | 'past' | 'all';
+export type RecordsPdfScope = 'subject' | 'current' | 'past' | 'all';
 
 interface RecordsPdfOptionsModalProps {
   open: boolean;
   onClose: () => void;
   sessions: EvaluationSession[];
   activeSessionId: string;
+  activeSubjectId?: string;
 }
 
 export function RecordsPdfOptionsModal({
@@ -17,11 +18,12 @@ export function RecordsPdfOptionsModal({
   onClose,
   sessions,
   activeSessionId,
+  activeSubjectId,
 }: RecordsPdfOptionsModalProps) {
   const navigate = useNavigate();
 
   const pastSessions = sessions.filter((s) => s.id !== activeSessionId);
-  const [scope, setScope] = useState<RecordsPdfScope>('current');
+  const [scope, setScope] = useState<RecordsPdfScope>('subject');
   const [pastSessionId, setPastSessionId] = useState<string>(
     pastSessions[0]?.id ?? activeSessionId,
   );
@@ -46,6 +48,9 @@ export function RecordsPdfOptionsModal({
       corrections: includeCorrections ? '1' : '0',
       unverified: includeUnverified ? '1' : '0',
     });
+    if (activeSubjectId) {
+      params.set('subjectId', activeSubjectId);
+    }
     onClose();
     navigate(`/records-pdf?${params.toString()}`);
   };
@@ -89,13 +94,13 @@ export function RecordsPdfOptionsModal({
           </p>
           <div className="grid gap-2 sm:grid-cols-3">
             {[
-              { id: 'current', label: 'This session' },
+              { id: 'subject', label: 'This subject' },
               {
                 id: 'past',
                 label: 'A past session',
                 disabled: pastSessions.length === 0,
               },
-              { id: 'all', label: 'All saved records' },
+              { id: 'all', label: 'All subjects' },
             ].map((item) => (
               <button
                 key={item.id}

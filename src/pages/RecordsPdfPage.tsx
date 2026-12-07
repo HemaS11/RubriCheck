@@ -51,7 +51,10 @@ function getStatusText(rec: EvaluationRecord): string {
 export function RecordsPdfPage() {
   const { isDemoMode } = useDemoMode();
   const {
-    evaluations,
+    subjects,
+    activeSubject,
+    allEvaluations,
+    allSessions,
     sessions,
     activeSessionId,
     classMeta,
@@ -63,23 +66,43 @@ export function RecordsPdfPage() {
 
   const initialScopeParam = searchParams.get('scope');
   const initialScope: RecordsPdfScope =
-    initialScopeParam === 'all' || initialScopeParam === 'past'
+    initialScopeParam === 'all' ||
+    initialScopeParam === 'past' ||
+    initialScopeParam === 'current' ||
+    initialScopeParam === 'subject'
       ? initialScopeParam
-      : 'current';
+      : 'subject';
+
+  const paramSubjectId = searchParams.get('subjectId');
+  const targetSubject = useMemo(
+    () =>
+      (paramSubjectId && subjects.find((s) => s.id === paramSubjectId)) ||
+      activeSubject,
+    [activeSubject, paramSubjectId, subjects],
+  );
+
+  const subjectSessions = useMemo(
+    () => allSessions.filter((s) => s.subjectId === targetSubject.id),
+    [allSessions, targetSubject.id],
+  );
 
   const pastSessions = useMemo(
-    () => sessions.filter((s) => s.id !== activeSessionId),
-    [activeSessionId, sessions],
+    () => subjectSessions.filter((s) => s.id !== activeSessionId),
+    [activeSessionId, subjectSessions],
   );
 
   const [scope, setScope] = useState<RecordsPdfScope>(initialScope);
   const [selectedPastSessionId, setSelectedPastSessionId] = useState<string>(
     () => {
       const paramId = searchParams.get('sessionId');
-      if (paramId && paramId !== 'all' && sessions.some((s) => s.id === paramId)) {
+      if (
+        paramId &&
+        paramId !== 'all' &&
+        allSessions.some((s) => s.id === paramId)
+      ) {
         return paramId;
       }
-      return pastSessions[0]?.id ?? activeSessionId;
+      return pastSessions[0]?.id ?? subjectSessions[0]?.id ?? activeSessionId;
     },
   );
   const [includeAnswers, setIncludeAnswers] = useState(
@@ -94,28 +117,48 @@ export function RecordsPdfPage() {
 
   const targetSession = useMemo(() => {
     if (scope === 'current') {
-      return sessions.find((s) => s.id === activeSessionId) ?? sessions[0];
-    }
-    if (scope === 'past') {
       return (
-        sessions.find((s) => s.id === selectedPastSessionId) ??
-        pastSessions[0] ??
+        subjectSessions.find((s) => s.id === activeSessionId) ??
+        subjectSessions[0] ??
         sessions[0]
       );
     }
+    if (scope === 'past') {
+      return (
+        allSessions.find((s) => s.id === selectedPastSessionId) ??
+        pastSessions[0] ??
+        subjectSessions[0]
+      );
+    }
     return null;
-  }, [activeSessionId, pastSessions, scope, selectedPastSessionId, sessions]);
+  }, [
+    activeSessionId,
+    allSessions,
+    pastSessions,
+    scope,
+    selectedPastSessionId,
+    sessions,
+    subjectSessions,
+  ]);
 
   const scopedRecords = useMemo(() => {
     const base =
       scope === 'all'
-        ? evaluations
-        : evaluations.filter(
-            (rec) => !targetSession || rec.sessionId === targetSession.id,
-          );
+        ? allEvaluations
+        : scope === 'subject'
+          ? allEvaluations.filter((rec) => rec.subjectId === targetSubject.id)
+          : allEvaluations.filter(
+              (rec) => !targetSession || rec.sessionId === targetSession.id,
+            );
     if (includeUnverified) return base;
     return base.filter((rec) => rec.facultyStatus === 'verified');
-  }, [evaluations, includeUnverified, scope, targetSession]);
+  }, [
+    allEvaluations,
+    includeUnverified,
+    scope,
+    targetSession,
+    targetSubject.id,
+  ]);
 
   const generatedAtLabel = useMemo(() => new Date().toLocaleString(), []);
 
@@ -191,7 +234,7 @@ export function RecordsPdfPage() {
   );
 
   const handleDownloadCsv = () => {
-    const csv = `\uFEFF${buildBatchExportCsv(scopedRecords)}`;
+    const csv = `\uFEFF${buildBatchExportCsv(scopedRecords, subjects)}`;
     const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
@@ -277,21 +320,25 @@ export function RecordsPdfPage() {
               onChange={(e) => setScope(e.target.value as RecordsPdfScope)}
               className="mt-1 w-full rounded-xl border border-border bg-paper px-3 py-1.5 text-xs font-semibold text-mocha"
             >
+              <option value="subject">This subject ({targetSubject.name})</option>
               <option value="current">This session</option>
-              <option value="past" disabled={pastSessions.length === 0}>
+              <option
+                value="past"
+                disabled={subjectSessions.length === 0}
+              >
                 A past session
               </option>
-              <option value="all">All saved records</option>
+              <option value="all">All subjects</option>
             </select>
           </div>
 
-          {scope === 'past' && pastSessions.length > 0 ? (
+          {scope === 'past' && subjectSessions.length > 0 ? (
             <div>
               <label
                 htmlFor="records-past-select"
                 className="block text-[11px] font-semibold text-mocha-muted uppercase"
               >
-                Past Session
+                Session
               </label>
               <select
                 id="records-past-select"
@@ -299,7 +346,7 @@ export function RecordsPdfPage() {
                 onChange={(e) => setSelectedPastSessionId(e.target.value)}
                 className="mt-1 w-full rounded-xl border border-border bg-paper px-3 py-1.5 text-xs font-semibold text-mocha"
               >
-                {pastSessions.map((s) => (
+                {subjectSessions.map((s) => (
                   <option key={s.id} value={s.id}>
                     {s.name}
                   </option>
@@ -420,13 +467,25 @@ export function RecordsPdfPage() {
           </div>
         </div>
 
-        <div className="grid gap-3 text-xs sm:grid-cols-2 lg:grid-cols-4">
+        <div className="grid gap-3 text-xs sm:grid-cols-2 lg:grid-cols-5">
+          <div className="rounded-2xl border border-border bg-bg p-3.5">
+            <p className="text-[11px] font-semibold text-mocha-muted uppercase">
+              Subject &amp; Code
+            </p>
+            <p className="mt-1 font-semibold text-mocha">
+              {scope === 'all'
+                ? `All Subjects (${subjects.length})`
+                : targetSubject.code
+                  ? `${targetSubject.name} (${targetSubject.code})`
+                  : targetSubject.name}
+            </p>
+          </div>
           <div className="rounded-2xl border border-border bg-bg p-3.5">
             <p className="text-[11px] font-semibold text-mocha-muted uppercase">
               Faculty Name
             </p>
             <p className="mt-1 font-semibold text-mocha">
-              {classMeta.facultyName || 'Not specified'}
+              {targetSubject.facultyName || classMeta.facultyName || 'Not specified'}
             </p>
           </div>
           <div className="rounded-2xl border border-border bg-bg p-3.5">
@@ -434,7 +493,9 @@ export function RecordsPdfPage() {
               Class / Section
             </p>
             <p className="mt-1 font-semibold text-mocha">
-              {classMeta.classSection || 'Not specified'}
+              {targetSubject.classSection ||
+                classMeta.classSection ||
+                'Not specified'}
             </p>
           </div>
           <div className="rounded-2xl border border-border bg-bg p-3.5">
@@ -443,8 +504,10 @@ export function RecordsPdfPage() {
             </p>
             <p className="mt-1 font-semibold text-mocha">
               {scope === 'all'
-                ? `All saved records (${sessions.length} sessions)`
-                : (targetSession?.name ?? 'Current session')}
+                ? `All subjects (${allSessions.length} sessions)`
+                : scope === 'subject'
+                  ? `This subject (${subjectSessions.length} sessions)`
+                  : (targetSession?.name ?? 'Current session')}
             </p>
           </div>
           <div className="rounded-2xl border border-border bg-bg p-3.5">

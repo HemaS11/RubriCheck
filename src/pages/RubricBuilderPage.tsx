@@ -18,7 +18,13 @@ import type { Rubric, RubricCriterion } from '../types/rubricheck';
 const TARGET_TOTAL = 5;
 
 export function RubricBuilderPage() {
-  const { rubric, setRubric, resetRubricToDefault } = useWorkspace();
+  const {
+    activeSubject,
+    rubric,
+    subjectRubrics,
+    setRubric,
+    resetRubricToDefault,
+  } = useWorkspace();
   const { showToast } = useToast();
   const navigate = useNavigate();
 
@@ -97,7 +103,11 @@ export function RubricBuilderPage() {
 
   const handleSave = () => {
     if (!canActivate) return;
-    setRubric(draft);
+    setRubric({
+      ...draft,
+      id: draft.id || `rubric-${activeSubject.id}-${Date.now()}`,
+      subjectId: activeSubject.id,
+    });
     setStatusMessage('Rubric saved and active for Evaluate.');
     showToast({
       title: 'Rubric saved',
@@ -138,12 +148,42 @@ export function RubricBuilderPage() {
       <div className="rounded-3xl border border-border bg-paper p-6 shadow-stationery sm:p-8">
         <div className="flex flex-col justify-between gap-6 lg:flex-row lg:items-center">
           <div className="max-w-2xl">
-            <span className="inline-flex items-center gap-2 rounded-full border border-border bg-champagne/75 px-3 py-1 text-xs font-semibold text-mocha">
-              Criteria Architecture • Fixed 5-Point Scale
-            </span>
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="inline-flex items-center gap-2 rounded-full border border-mocha/25 bg-blush/75 px-3 py-1 text-xs font-semibold text-mocha">
+                {activeSubject.name}
+                {activeSubject.code ? ` (${activeSubject.code})` : ''}
+              </span>
+              <span className="inline-flex items-center gap-2 rounded-full border border-border bg-champagne/75 px-3 py-1 text-xs font-semibold text-mocha">
+                Criteria Architecture • Fixed 5-Point Scale
+              </span>
+            </div>
             <h2 className="mt-3 font-heading text-2xl font-semibold text-mocha sm:text-3xl">
               Design Your Grading Rubric
             </h2>
+            {subjectRubrics.length > 1 && (
+              <div className="mt-3 flex flex-wrap items-center gap-1.5">
+                <span className="text-[11px] font-semibold text-mocha-muted uppercase">
+                  Saved questions in {activeSubject.name}:
+                </span>
+                {subjectRubrics.slice(0, 5).map((item) => (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => {
+                      setDraft(item);
+                      setRubric(item);
+                    }}
+                    className={`cursor-pointer rounded-xl border px-2.5 py-1 text-xs font-medium transition-colors ${
+                      item.id === rubric.id
+                        ? 'border-mocha bg-mocha text-ivory'
+                        : 'border-border bg-bg text-mocha hover:bg-champagne/55'
+                    }`}
+                  >
+                    {item.question}
+                  </button>
+                ))}
+              </div>
+            )}
             <p className="mt-2 text-sm leading-relaxed text-mocha-muted">
               Define the prompt question and dynamic scoring criteria with full,
               partial, and zero-mark descriptors. Total criterion weights must

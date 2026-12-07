@@ -13,6 +13,8 @@ import { ProjectReportPage } from './pages/ProjectReportPage';
 import { RecordsPdfPage } from './pages/RecordsPdfPage';
 import { ResponsibleAIPage } from './pages/ResponsibleAIPage';
 import { RubricBuilderPage } from './pages/RubricBuilderPage';
+import { SubjectDetailPage } from './pages/SubjectDetailPage';
+import { SubjectsPage } from './pages/SubjectsPage';
 
 function AnimatedRoutes() {
   const location = useLocation();
@@ -21,6 +23,8 @@ function AnimatedRoutes() {
     <AnimatePresence mode="wait" initial={false}>
       <Routes location={location} key={location.pathname}>
         <Route path="/" element={<DashboardPage />} />
+        <Route path="/subjects" element={<SubjectsPage />} />
+        <Route path="/subjects/:id" element={<SubjectDetailPage />} />
         <Route path="/rubrics" element={<RubricBuilderPage />} />
         <Route path="/evaluate" element={<EvaluatePage />} />
         <Route path="/batch" element={<BatchTestPage />} />
