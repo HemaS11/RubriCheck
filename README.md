@@ -57,15 +57,6 @@
 | **Problem Statement** | `P05` — Rubric-Based Answer Feedback Assistant |
 | **Live Deployment** | [https://rubricheck-three.vercel.app/](https://rubricheck-three.vercel.app/) |
 
-### Team
-
-| Member | Role |
-| :--- | :--- |
-| _Team Member 1_ | Prompt Designer |
-| _Team Member 2_ | Prototype Developer |
-| _Team Member 3_ | Tester and Evaluator |
-| _Team Member 4_ | Documentation and Demo Lead |
-
 ---
 
 ## The Problem and the Solution
@@ -186,15 +177,6 @@ flowchart LR
 
 ---
 
-## Evaluation Results
-
-> **Note:** Fill with real results from Batch Test Run History after scoring your cohort in Live Mode with verified teacher marks.
-
-| Prompt Mode | Scripts Compared | Exact Match % | Within +/-1 % | Mean Absolute Error (MAE) | Injections Flagged |
-| :--- | :---: | :---: | :---: | :---: | :---: |
-| **Basic Prompt** _(naive rubric instruction)_ | _TBD_ | _TBD_ | _TBD_ | _TBD_ | _TBD_ |
-| **Optimized Prompt (v1 + 2 few-shot anchors)** | _TBD_ | _TBD_ | _TBD_ | _TBD_ | _TBD_ |
-| **Prompt Lab Later Version (v2+)** | _TBD_ | _TBD_ | _TBD_ | _TBD_ | _TBD_ |
 
 ---
 
