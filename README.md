@@ -299,13 +299,6 @@ RubriCheck/
 
 ---
 
-## Keyboard Shortcuts
-
-| Shortcut | Context | Action |
-| :--- | :--- | :--- |
-| `Ctrl+Enter` / `Cmd+Enter` | Evaluate page | Run **Evaluate Answer** |
-| `Esc` | Global drawers & modals | Close **Prompt Lab** drawer, **Camera Capture** modal, or active top-bar dropdown |
-
 ---
 
 ## Roadmap
